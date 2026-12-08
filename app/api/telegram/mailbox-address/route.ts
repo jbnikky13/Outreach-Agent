@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
-import { decryptMailboxToken } from "../../../../lib/server/mailbox-crypto";
 import { getFreshMailboxAccessToken, verifyMailboxIdentity } from "../../../../lib/server/mailbox-send";
 import type { MailProvider } from "../../../../lib/server/mailbox-oauth";
 
@@ -26,13 +25,12 @@ export async function POST(request: Request) {
     let address: Record<string,string> | null = null;
     let source = "";
     if (provider === "outlook") {
-      const response = await fetch("https://graph.microsoft.com/v1.0/me?$select=businessAddress", {
+      const response = await fetch("https://graph.microsoft.com/v1.0/me?$select=streetAddress,city,state,postalCode,country", {
         headers:{authorization:"Bearer "+token}, signal:AbortSignal.timeout(8000)
       });
       const data = await response.json();
-      if (response.ok && data.businessAddress && typeof data.businessAddress === "object") {
-        const a=data.businessAddress;
-        const value=[a.street,a.city,a.state,a.postalCode,a.countryOrRegion].filter((x)=>typeof x==="string" && x.trim()).join(", ");
+      if (response.ok && data && typeof data === "object") {
+        const value=[data.streetAddress,data.city,data.state,data.postalCode,data.country].filter((x)=>typeof x==="string" && x.trim()).join(", ");
         if(value) { address={postalAddress:value}; source="mailbox_profile"; }
       }
     } else {
