@@ -52,6 +52,18 @@ export default function ProjectBezosPage() {
     setError("");
   }
 
+  async function retrieveMailboxAddress() {
+    setBusy("address"); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/mailbox-address", { method: "POST", credentials: "same-origin" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Could not retrieve mailbox address.");
+      if (payload.address) setProfileForm((current) => ({ ...current, postalAddress: payload.address }));
+      setNotice(payload.message || "Address lookup complete. Review the suggestion before saving.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Address lookup failed."); }
+    finally { setBusy(""); }
+  }
+
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy("profile"); setError(""); setNotice("");
     try {
@@ -112,14 +124,14 @@ export default function ProjectBezosPage() {
     <main className="tg-shell">
       <header className="tg-header">
         <div className="tg-brand"><div className="tg-mark">PB</div><div><b>PROJECT BEZOS</b><span>Telegram workspace</span></div></div>
-        <button className="tg-logout" onClick={() => window.location.assign("/mini-app")}>Back</button>
+        <div className="tg-actions"><a href="/mini-app/project-bezos/discovery">Discovery &amp; form review</a><button className="tg-logout" onClick={() => window.location.assign("/mini-app")}>Back</button></div>
       </header>
       <section className="tg-welcome"><p className="tg-eyebrow">OUTREACH AGENT · PHASE 1</p><h1>Prepare outreach by region.</h1><p>Manage reusable sender details and create small, focused geographic batches.</p></section>
       {(error || notice) && <section className={error ? "tg-message tg-message-error" : "tg-message"} role={error ? "alert" : "status"}>{error || notice}<button onClick={() => { setError(""); setNotice(""); }} aria-label="Dismiss">×</button></section>}
 
       <section className="tg-panel">
-        <div className="tg-panel-head"><h2>{editingId ? "Edit contact profile" : "Create contact profile"}</h2><button type="button" onClick={useMailboxSuggestion}>Use connected mailbox</button></div>
-        <p className="tg-note">Email and display name can be suggested from your selected mailbox. The current Gmail connection does not expose postal address/signature settings, so enter or edit the physical address yourself for now.</p>
+        <div className="tg-panel-head"><h2>{editingId ? "Edit contact profile" : "Create contact profile"}</h2><div className="tg-actions"><button type="button" onClick={useMailboxSuggestion}>Use connected mailbox</button><button type="button" className="tg-small-action" disabled={!!busy} onClick={retrieveMailboxAddress}>{busy==="address"?"Looking up…":"Find mailbox address"}</button></div></div>
+        <p className="tg-note">Email and display name come from your selected mailbox. Address lookup checks only profile or signature data already authorized by the connection; if unavailable, enter the physical address yourself. Any found address is a suggestion to review.</p>
         <form className="tg-form" onSubmit={saveProfile}>
           <label>Profile name<input required maxLength={100} value={profileForm.name} onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })} placeholder="Business development profile" /></label>
           <label>Sender email<input required type="email" maxLength={320} value={profileForm.senderEmail} onChange={(e) => setProfileForm({ ...profileForm, senderEmail: e.target.value })} placeholder="you@company.com" /></label>

@@ -2,9 +2,9 @@ name: Outreach Agent - Code Check
 
 on:
   push:
-    branches: [main, feat/telegram-mini-app-campaign-prospect-management]
+    branches: [main, feat/telegram-mini-app-campaign-prospect-management, feat/project-bezos-discovery-form-review]
   pull_request:
-    branches: [main, feat/outreach-agent-2-architecture, feat/telegram-mini-app, fix/telegram-session-link-revalidation, feat/telegram-session-rate-limit, feat/telegram-mini-app-mailbox-approvals]
+    branches: [main, feat/outreach-agent-2-architecture, feat/telegram-mini-app, fix/telegram-session-link-revalidation, feat/telegram-session-rate-limit, feat/telegram-mini-app-mailbox-approvals, feat/project-bezos-contact-profiles-targeting]
   workflow_dispatch:
 
 permissions:
