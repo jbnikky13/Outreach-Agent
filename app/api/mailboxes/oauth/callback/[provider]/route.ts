@@ -9,7 +9,9 @@ function required(name: string) {
   return value;
 }
 function resultRedirect(status: "connected" | "error", message: string) {
-  const url = new URL("/mailboxes", mailboxBaseUrl());
+  // OAuth always returns to the Telegram Mini App. No caller-controlled URL
+  // is accepted here, so the callback cannot become an open redirect.
+  const url = new URL("/mini-app", mailboxBaseUrl());
   url.searchParams.set(status, status === "connected" ? "1" : message.slice(0, 180));
   return NextResponse.redirect(url);
 }
@@ -47,11 +49,8 @@ export async function GET(request: Request, context: { params: Promise<{ provide
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
-        grant_type: "authorization_code",
-        code,
-        redirect_uri: stateRow.redirect_uri,
+        client_id: config.clientId, client_secret: config.clientSecret,
+        grant_type: "authorization_code", code, redirect_uri: stateRow.redirect_uri,
         code_verifier: stateRow.code_verifier
       })
     });
@@ -75,8 +74,7 @@ export async function GET(request: Request, context: { params: Promise<{ provide
       if (!response.ok || typeof profile.sub !== "string" || typeof profile.email !== "string" || profile.email_verified !== true) {
         return resultRedirect("error", "Google did not return a verified email identity.");
       }
-      accountId = profile.sub;
-      email = profile.email.toLowerCase();
+      accountId = profile.sub; email = profile.email.toLowerCase();
       displayName = typeof profile.name === "string" ? profile.name : email;
     } else {
       const response = await fetch("https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName", {
@@ -87,8 +85,7 @@ export async function GET(request: Request, context: { params: Promise<{ provide
       if (!response.ok || typeof profile.id !== "string" || typeof address !== "string" || !address.includes("@")) {
         return resultRedirect("error", "Microsoft did not return a usable mailbox identity.");
       }
-      accountId = profile.id;
-      email = address.toLowerCase();
+      accountId = profile.id; email = address.toLowerCase();
       displayName = typeof profile.displayName === "string" ? profile.displayName : email;
     }
 
@@ -125,8 +122,7 @@ export async function GET(request: Request, context: { params: Promise<{ provide
     }
 
     const encrypted = encryptProviderTokens(tokens.access_token, tokens.refresh_token);
-    const expiresAt = typeof tokens.expires_in === "number"
-      ? new Date(Date.now() + tokens.expires_in * 1000).toISOString() : null;
+    const expiresAt = typeof tokens.expires_in === "number" ? new Date(Date.now() + tokens.expires_in * 1000).toISOString() : null;
     const grantedScopes = typeof tokens.scope === "string" ? tokens.scope.split(" ").filter(Boolean) : config.scopes;
     const { error: credentialError } = await supabase.from("mailbox_credentials").upsert({
       mailbox_id: mailboxId, workspace_id: stateRow.workspace_id, user_id: stateRow.user_id,
