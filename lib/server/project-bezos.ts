@@ -25,8 +25,8 @@ export function normalizeWebsite(raw: string): string | null {
 
 function decodeHtmlText(value: string): string {
   return value
-    .replace(/<script\\b[\\s\\S]*?<\\/script>/gi, " ")
-    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, " ")
+    .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;|&#160;/gi, " ")
     .replace(/&amp;/gi, "&")
@@ -34,40 +34,38 @@ function decodeHtmlText(value: string): string {
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
-    .replace(/\\s+/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
 function readAttribute(tag: string, name: string): string {
-  const escaped = name.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
-  return tag.match(new RegExp("(?:^|\\\\s)" + escaped + "\\\\s*=\\\\s*([\"'])([\\\\s\\\\S]*?)\\\\1", "i"))?.[2] ?? "";
+  return tag.match(new RegExp("\\b" + name + "\\s*=\\s*([\"'])([\\s\\S]*?)\\1", "i"))?.[2] ?? "";
 }
 
 export function mapContactFields(html: string, profile: {
   sender_email: string; postal_address: string | null; personnel_name: string | null; inquiry_message: string;
 }): FormField[] {
-  const forms = html.match(/<form\\b[\\s\\S]*?<\\/form>/gi) ?? [];
+  const forms = html.match(/<form\b[\s\S]*?<\/form>/gi) ?? [];
   const output: FormField[] = [];
   for (const form of forms) {
-    const labels = [...form.matchAll(/<label\\b([^>]*)>([\\s\\S]*?)<\\/label>/gi)].map(match => ({
+    const labels = [...form.matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label>/gi)].map(match => ({
+      raw: match[0],
       forId: readAttribute(match[1], "for"),
       text: decodeHtmlText(match[2])
     }));
-    const controls = form.match(/<(?:input|textarea|select)\\b[^>]*>/gi) ?? [];
+    const controls = form.match(/<(?:input|textarea|select)\b[^>]*>/gi) ?? [];
     for (const control of controls) {
       const type = (readAttribute(control, "type") || (control.toLowerCase().startsWith("<textarea") ? "textarea" : "text")).toLowerCase();
       if (["hidden","submit","button","reset","file","checkbox","radio","password","image"].includes(type)) continue;
       const name = readAttribute(control, "name"), id = readAttribute(control, "id");
       const placeholder = readAttribute(control, "placeholder"), aria = readAttribute(control, "aria-label");
-      const labelledBy = readAttribute(control, "aria-labelledby").split(/\\s+/).filter(Boolean);
-      const associated = labels.filter(label => label.forId && label.forId === id || !label.forId && id && new RegExp("<(?:input|textarea|select)\\\\b[^>]*\\\\bid=[\\\\\"']" + id.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&") + "[\\\\\"'][^>]*>", "i").test(label.text)).map(label => label.text);
-      const labelledText = labelledBy.map(labelId => {
-        const found = form.match(new RegExp("<([a-z][a-z0-9]*)\\\\b[^>]*\\\\bid=[\\\\\"']" + labelId.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&") + "[\\\\\"'][^>]*>([\\\\s\\\\S]*?)<\\\\/\\\\1>", "i"));
-        return found ? decodeHtmlText(found[2]) : "";
-      }).filter(Boolean);
-      const label = [aria, ...associated, ...labelledText, placeholder, name, id, readAttribute(control, "autocomplete")].filter(Boolean).join(" ").toLowerCase();
+      const autocomplete = readAttribute(control, "autocomplete");
+      const associatedLabels = labels.filter(label =>
+        (label.forId && label.forId === id) || (!label.forId && id && label.raw.includes(control))
+      ).map(label => label.text);
+      const label = [aria, ...associatedLabels, placeholder, name, id, autocomplete].filter(Boolean).join(" ").toLowerCase();
       let suggestedValue = "", confidence: FormField["confidence"] = "low";
-      if (/email|e-mail/.test(label) || type === "email" || /email/.test(readAttribute(control, "autocomplete"))) {
+      if (/email|e-mail/.test(label) || type === "email" || /email/.test(autocomplete)) {
         suggestedValue = profile.sender_email; confidence = "high";
       } else if (/message|comment|inquiry|enquiry|details|how can we help|description/.test(label) || type === "textarea") {
         suggestedValue = profile.inquiry_message; confidence = profile.inquiry_message ? "high" : "low";
@@ -78,7 +76,7 @@ export function mapContactFields(html: string, profile: {
       }
       if (suggestedValue) output.push({
         name, id, type, label: label.slice(0, 240),
-        required: /\\brequired\\b/i.test(control) || readAttribute(control, "aria-required").toLowerCase() === "true",
+        required: /\brequired\b/i.test(control) || readAttribute(control, "aria-required").toLowerCase() === "true",
         suggestedValue, confidence
       });
     }
