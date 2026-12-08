@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { requireWorkspaceAccess } from "../../../../../lib/server/workspace-auth";
-import { mapContactFields, normalizeWebsite } from "../../../../../lib/server/project-bezos";
+import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
+import { mapContactFields, normalizeWebsite } from "../../../../lib/server/project-bezos";
 export const runtime="nodejs";
 
 export async function GET(request:Request){
