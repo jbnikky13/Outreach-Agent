@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireWorkspaceAccess } from "../../../../../lib/server/workspace-auth";
+import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
 export const runtime="nodejs";
 export async function GET(request:Request){
  const access=await requireWorkspaceAccess(request); if(!access.ok)return NextResponse.json({error:access.error},{status:access.status});
