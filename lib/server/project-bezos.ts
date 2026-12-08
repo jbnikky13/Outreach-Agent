@@ -45,23 +45,23 @@ export function mapContactFields(html: string, profile: {
   return output.slice(0,40);
 }
 
-export async function searchBusinesses(query: string, limit: number): Promise<DiscoveredBusiness[]> {
-  const key = process.env.BING_SEARCH_API_KEY?.trim();
-  if (!key) throw new Error("Business discovery is not configured. Add BING_SEARCH_API_KEY to the deployment environment before running discovery.");
-  const url = new URL("https://api.bing.microsoft.com/v7.0/search");
+export async function searchBusinesses(query: string, limit: number, countryCode: string): Promise<DiscoveredBusiness[]> {
+  const key = process.env.BRAVE_SEARCH_API_KEY?.trim();
+  if (!key) throw new Error("Business discovery is not configured. Add BRAVE_SEARCH_API_KEY to the deployment environment before running discovery.");
+  const url = new URL("https://api.search.brave.com/res/v1/web/search");
   url.searchParams.set("q", query);
   url.searchParams.set("count", String(Math.min(50, Math.max(1, limit))));
   url.searchParams.set("responseFilter", "Webpages");
-  const response = await fetch(url, { headers: { "Ocp-Apim-Subscription-Key": key }, signal: AbortSignal.timeout(12000) });
+  const response = await fetch(url, { headers: { "X-Subscription-Token": key, "Accept": "application/json" }, signal: AbortSignal.timeout(12000) });
   if (!response.ok) throw new Error("Business search provider returned " + response.status + ".");
   const payload = await response.json();
-  const values = Array.isArray(payload?.webPages?.value) ? payload.webPages.value : [];
+  const values = Array.isArray(payload?.web?.results) ? payload.web.results : [];
   return values.flatMap((item: any) => {
     const website = normalizeWebsite(String(item?.url ?? ""));
     if (!website) return [];
-    const name = String(item?.name ?? "").trim().slice(0,200);
+    const name = String(item?.title ?? "").trim().slice(0,200);
     if (!name) return [];
-    return [{ name, website, snippet: String(item?.snippet ?? "").slice(0,1000), sourceUrl: String(item?.url ?? website) }];
+    return [{ name, website, snippet: String(item?.description ?? "").slice(0,1000), sourceUrl: String(item?.url ?? website) }];
   }).slice(0, limit);
 }
 
