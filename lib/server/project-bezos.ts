@@ -9,7 +9,7 @@ export function normalizeWebsite(raw: string): string | null {
   try {
     const url = new URL(raw);
     if (url.protocol !== "https:" || url.username || url.password) return null;
-    const host = url.hostname.toLowerCase().replace(/^\\[|\\]$/g, "");
+    const host = url.hostname.toLowerCase();
     if (url.port && url.port !== "443") return null;
     if (isIP(host) !== 0 || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
         host === "0.0.0.0" || host === "::1" || isIP(host) === 4 && (
@@ -168,7 +168,7 @@ export async function inspectContactPage(website: string): Promise<{ contactPage
       if (url.hostname !== base.hostname) continue;
       const response = await fetchPublicHtml(candidate);
       if (!response || response.status < 200 || response.status >= 300 || !response.contentType.toLowerCase().includes("text/html")) continue;
-      if (/<form\\b[\\s\\S]*?<\\/form>/i.test(response.html)) return { contactPageUrl: candidate, fields: [] };
+      if (/<form\b[\s\S]*?<\/form>/i.test(response.html)) return { contactPageUrl: candidate, fields: [] };
     } catch { /* inaccessible page: continue to next same-origin candidate */ }
   }
   return { contactPageUrl: null, fields: [] };
