@@ -52,6 +52,18 @@ export default function ProjectBezosPage() {
     setError("");
   }
 
+  async function retrieveMailboxAddress() {
+    setBusy("address"); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/mailbox-address", { method: "POST", credentials: "same-origin" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Could not retrieve mailbox address.");
+      if (payload.address) setProfileForm((current) => ({ ...current, postalAddress: payload.address }));
+      setNotice(payload.message || "Address lookup complete. Review the suggestion before saving.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Address lookup failed."); }
+    finally { setBusy(""); }
+  }
+
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy("profile"); setError(""); setNotice("");
     try {
@@ -118,7 +130,7 @@ export default function ProjectBezosPage() {
       {(error || notice) && <section className={error ? "tg-message tg-message-error" : "tg-message"} role={error ? "alert" : "status"}>{error || notice}<button onClick={() => { setError(""); setNotice(""); }} aria-label="Dismiss">×</button></section>}
 
       <section className="tg-panel">
-        <div className="tg-panel-head"><h2>{editingId ? "Edit contact profile" : "Create contact profile"}</h2><button type="button" onClick={useMailboxSuggestion}>Use connected mailbox</button></div>
+        <div className="tg-panel-head"><h2>{editingId ? "Edit contact profile" : "Create contact profile"}</h2><div className="tg-actions"><button type="button" onClick={useMailboxSuggestion}>Use connected mailbox</button><button type="button" className="tg-small-action" disabled={!!busy} onClick={retrieveMailboxAddress}>{busy==="address"?"Looking up…":"Find mailbox address"}</button></div></div>
         <p className="tg-note">Email and display name can be suggested from your selected mailbox. The current Gmail connection does not expose postal address/signature settings, so enter or edit the physical address yourself for now.</p>
         <form className="tg-form" onSubmit={saveProfile}>
           <label>Profile name<input required maxLength={100} value={profileForm.name} onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })} placeholder="Business development profile" /></label>
