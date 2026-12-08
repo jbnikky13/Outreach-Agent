@@ -97,10 +97,11 @@ export async function searchBusinesses(query: string, limit: number, countryCode
 
 function isPrivateAddress(address: string): boolean {
   const lower = address.toLowerCase();
-  if (lower.startsWith("::ffff:") || lower === "::1" || lower === "::" ||
-      lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:") ||
-      lower.startsWith("ff")) return true;
-  if (isIP(address) !== 4) return true;
+  const family = isIP(address);
+  if (family === 6) return lower.startsWith("::ffff:") || lower === "::1" || lower === "::" ||
+    lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:") ||
+    lower.startsWith("ff") || lower.startsWith("2001:db8:");
+  if (family !== 4) return true;
   const p = address.split(".").map(Number);
   return p[0] === 0 || p[0] === 10 || p[0] === 127 || p[0] === 169 && p[1] === 254 ||
     p[0] === 172 && p[1] >= 16 && p[1] <= 31 || p[0] === 192 && (p[1] === 168 || p[1] === 0 || p[1] === 2) ||
