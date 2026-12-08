@@ -9,7 +9,8 @@ type Task={id:string;form_url:string;status:string;form_fields:any[];approved_va
 export default function ProjectBezosDiscoveryPage(){
  const [batches,setBatches]=useState<Batch[]>([]),[profiles,setProfiles]=useState<Profile[]>([]);
  const [companies,setCompanies]=useState<Company[]>([]),[tasks,setTasks]=useState<Task[]>([]);
- const [profileId,setProfileId]=useState(""),[busy,setBusy]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState("");\n const [editedValues,setEditedValues]=useState<Record<string,Record<string,string>>>({});
+ const [profileId,setProfileId]=useState(""),[busy,setBusy]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [editedValues,setEditedValues]=useState<Record<string,Record<string,string>>>({});
  async function load(){
   const responses=await Promise.all([
    fetch("/api/telegram/geo-batches",{cache:"no-store"}),fetch("/api/telegram/contact-profiles",{cache:"no-store"}),
