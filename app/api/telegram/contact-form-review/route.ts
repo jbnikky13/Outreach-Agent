@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
-import { mapContactFields, normalizeWebsite } from "../../../../lib/server/project-bezos";
+import { inspectContactPage, mapContactFields, normalizeWebsite } from "../../../../lib/server/project-bezos";
 export const runtime="nodejs";
 
 export async function GET(request:Request){
@@ -26,16 +26,19 @@ export async function POST(request:Request){
    if(!company||!profile)return NextResponse.json({error:"Business or contact profile not found."},{status:404});
    const target=normalizeWebsite(company.contact_page_url||company.website||"");
    if(!target)return NextResponse.json({error:"No safe HTTPS contact page is available for this business."},{status:400});
-   const response=await fetch(target,{redirect:"manual",headers:{accept:"text/html","user-agent":"OutreachAgentResearch/1.0"},signal:AbortSignal.timeout(8000)});
+   const inspection=await inspectContactPage(target);
+   if(!inspection.contactPageUrl)return NextResponse.json({error:"No accessible public contact form was detected. Open the official website manually."},{status:422});
+   const formTarget=inspection.contactPageUrl;
+   const response=await fetch(formTarget,{redirect:"manual",headers:{accept:"text/html","user-agent":"OutreachAgentResearch/1.0"},signal:AbortSignal.timeout(8000)});
    if(!response.ok||!(response.headers.get("content-type")??"").includes("text/html"))return NextResponse.json({error:"The contact page could not be inspected safely. Open the official page manually."},{status:422});
    const html=(await response.text()).slice(0,750000);
    const fields=mapContactFields(html,profile);
-   const key=createHash("sha256").update(workspaceId+"|"+companyId+"|"+target+"|"+profileId).digest("hex");
+   const key=createHash("sha256").update(workspaceId+"|"+companyId+"|"+formTarget+"|"+profileId).digest("hex");
    const {data:existing}=await supabase.from("contact_form_tasks").select("id").eq("workspace_id",workspaceId).eq("idempotency_key",key).maybeSingle();
    if(existing)return NextResponse.json({error:"A preview already exists for this business and profile. Open the existing review task."},{status:409});
    const values={sender_email:profile.sender_email,postal_address:profile.postal_address,personnel_name:profile.personnel_name,inquiry_message:profile.inquiry_message};
    const {data:task,error}=await supabase.from("contact_form_tasks").insert({
-    workspace_id:workspaceId,company_research_id:companyId,contact_profile_id:profileId,form_url:target,purpose:"Website contact form preview",
+    workspace_id:workspaceId,company_research_id:companyId,contact_profile_id:profileId,form_url:formTarget,purpose:"Website contact form preview",
     proposed_values:values,approved_values:values,field_hints:fields,form_fields:fields,status:"needs_review",idempotency_key:key,created_by:user.id
    }).select("id,company_research_id,form_url,proposed_values,form_fields,status,created_at").single();
    if(error||!task)throw error??new Error("Could not save form preview.");
