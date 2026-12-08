@@ -4,12 +4,12 @@ import { useEffect, useState } from "react";
 type Batch={id:string;region:string;country_name:string;industry:string;status:string;sample_limit:number};
 type Profile={id:string;name:string;sender_email:string;is_default:boolean};
 type Company={id:string;company_name:string;website:string|null;headquarters:string|null;contact_page_url:string|null;geo_target_batch_id:string|null};
-type Task={id:string;form_url:string;status:string;form_fields:any[];approved_values:any};
+type Task={id:string;form_url:string;status:string;form_fields:any[];approved_values:any;proposed_values:any};
 
 export default function ProjectBezosDiscoveryPage(){
  const [batches,setBatches]=useState<Batch[]>([]),[profiles,setProfiles]=useState<Profile[]>([]);
  const [companies,setCompanies]=useState<Company[]>([]),[tasks,setTasks]=useState<Task[]>([]);
- const [profileId,setProfileId]=useState(""),[busy,setBusy]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [profileId,setProfileId]=useState(""),[busy,setBusy]=useState(""),[error,setError]=useState(""),[notice,setNotice]=useState("");\n const [editedValues,setEditedValues]=useState<Record<string,Record<string,string>>>({});
  async function load(){
   const responses=await Promise.all([
    fetch("/api/telegram/geo-batches",{cache:"no-store"}),fetch("/api/telegram/contact-profiles",{cache:"no-store"}),
@@ -35,7 +35,7 @@ export default function ProjectBezosDiscoveryPage(){
  async function approve(task:Task){
   if(!window.confirm("Approve this form for manual entry? The app will not submit it."))return;
   setBusy(task.id);setError("");setNotice("");
-  try{const r=await fetch("/api/telegram/contact-form-review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"approve",taskId:task.id})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Approval failed");await load();setNotice("Approved for manual entry only. No website form was submitted.");}
+  try{const r=await fetch("/api/telegram/contact-form-review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"approve",taskId:task.id,values:editedValues[task.id]||task.approved_values||task.proposed_values||{}})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Approval failed");await load();setNotice("Approved for manual entry only. No website form was submitted.");}
   catch(e){setError(e instanceof Error?e.message:"Approval failed");}finally{setBusy("");}
  }
  return <main className="tg-shell">
@@ -51,7 +51,7 @@ export default function ProjectBezosDiscoveryPage(){
    {!companies.length&&<p className="tg-empty">No results yet.</p>}
   </section>
   <section className="tg-panel"><h2>Form review queue</h2><p className="tg-note">Suggested mappings are not guaranteed. Check every field on the destination website. Approval is for manual entry only.</p>
-   {tasks.map(t=><div className="tg-list-row" key={t.id}><div><b>{t.form_url}</b><span>{t.status}</span>{(t.form_fields||[]).map((field:any,i:number)=><p key={i}>{field.label||field.name||field.id}: {field.suggestedValue||"No suggestion"} · {field.confidence} confidence {field.required?"· required":""}</p>)}</div><div className="tg-actions"><a href={t.form_url} target="_blank" rel="noreferrer">Open form</a>{t.status==="needs_review"&&<button className="tg-small-action" disabled={!!busy} onClick={()=>approve(t)}>{busy===t.id?"Approving…":"Approve manual entry"}</button>}</div></div>)}
+   {tasks.map(t=><div className="tg-list-row" key={t.id}><div><b>{t.form_url}</b><span>{t.status}</span>{(t.form_fields||[]).map((field:any,i:number)=>{const key=field.name||field.id||String(i);const values=editedValues[t.id]||t.approved_values||t.proposed_values||{};const value=values[key]??field.suggestedValue??"";return <div key={i} className="tg-review-field"><label>{field.label||field.name||field.id||"Form field"}{field.required?" · required":""}<textarea rows={2} value={value} disabled={t.status!=="needs_review"} onChange={e=>setEditedValues(previous=>({...previous,[t.id]:{...(previous[t.id]||t.approved_values||t.proposed_values||{}),[key]:e.target.value}}))}/></label><span>{field.confidence} confidence · {field.name||field.id||"unlabelled field"}</span><button type="button" className="tg-small-action" onClick={()=>copyValue(value)}>Copy value</button></div>})}</div><div className="tg-actions"><a href={t.form_url} target="_blank" rel="noreferrer">Open form</a><button className="tg-small-action" onClick={()=>copyValue(Object.entries(editedValues[t.id]||t.approved_values||t.proposed_values||{}).map(([k,v])=>k+": "+v).join("\\n"))}>Copy all values</button>{t.status==="needs_review"&&<button className="tg-small-action" disabled={!!busy} onClick={()=>approve(t)}>{busy===t.id?"Approving…":"Approve reviewed values"}</button>}</div></div>)}
    {!tasks.length&&<p className="tg-empty">No form previews yet.</p>}
   </section>
  </main>;
