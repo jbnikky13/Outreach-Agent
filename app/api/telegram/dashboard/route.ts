@@ -8,7 +8,7 @@ export async function GET(request: Request) {
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
 
   const { supabase, workspaceId } = access.context;
-  const [campaignsResult, prospectsResult, draftsResult, researchResult] = await Promise.all([
+  const [campaignsResult, prospectsResult, draftsResult, researchResult, activitiesResult] = await Promise.all([
     supabase.from("campaigns")
       .select("id,name,topic,goal,audience,status,created_at")
       .eq("workspace_id", workspaceId)
@@ -31,10 +31,15 @@ export async function GET(request: Request) {
       .select("id,company_name,website,industry,research_status,created_at")
       .eq("workspace_id", workspaceId)
       .order("created_at", { ascending: false })
-      .limit(20)
+      .limit(20),
+    supabase.from("activities")
+      .select("id,type,detail,created_at,prospect_id,campaign_id")
+      .eq("workspace_id", workspaceId)
+      .order("created_at", { ascending: false })
+      .limit(12)
   ]);
 
-  const failed = [campaignsResult, prospectsResult, draftsResult, researchResult].find((result) => result.error);
+  const failed = [campaignsResult, prospectsResult, draftsResult, researchResult, activitiesResult].find((result) => result.error);
   if (failed?.error) {
     console.error("Telegram dashboard query failed", failed.error);
     return NextResponse.json({ error: "Could not load workspace dashboard." }, { status: 500 });
@@ -44,6 +49,7 @@ export async function GET(request: Request) {
   const prospects = prospectsResult.data ?? [];
   const drafts = draftsResult.data ?? [];
   const research = researchResult.data ?? [];
+  const activities = activitiesResult.data ?? [];
   const pendingDrafts = drafts.filter((draft) => draft.status === "pending");
   const approvedDrafts = drafts.filter((draft) => draft.status === "approved");
 
@@ -59,7 +65,8 @@ export async function GET(request: Request) {
     campaigns,
     prospects,
     drafts,
-    research
+    research,
+    activities
   });
   response.headers.set("Cache-Control", "no-store");
   return response;
