@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     const city = typeof body?.city === "string" ? body.city.trim() : "";
     const industry = typeof body?.industry === "string" ? body.industry.trim() : "";
     const sampleLimit = Number(body?.sampleLimit ?? 25);
-    const campaignId = typeof body?.campaignId === "string" ? body.campaignId : null;
+    const campaignId = typeof body?.campaignId === "string" && body.campaignId.trim() ? body.campaignId.trim() : null;
     if (!/^[A-Z]{2}$/.test(countryCode) || countryName.length < 2 || countryName.length > 100 ||
         !region || region.length > 120 || industry.length < 2 || industry.length > 160 ||
         !Number.isInteger(sampleLimit) || sampleLimit < 1 || sampleLimit > MAX_BATCH_SIZE) {
