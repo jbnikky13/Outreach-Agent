@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { requireWorkspaceAccess } from "../../../../../lib/server/workspace-auth";
-import { decryptMailboxToken } from "../../../../../lib/server/mailbox-crypto";
-import { getFreshMailboxAccessToken, verifyMailboxIdentity } from "../../../../../lib/server/mailbox-send";
-import type { MailProvider } from "../../../../../lib/server/mailbox-oauth";
+import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
+import { decryptMailboxToken } from "../../../../lib/server/mailbox-crypto";
+import { getFreshMailboxAccessToken, verifyMailboxIdentity } from "../../../../lib/server/mailbox-send";
+import type { MailProvider } from "../../../../lib/server/mailbox-oauth";
 
 export const runtime = "nodejs";
 
