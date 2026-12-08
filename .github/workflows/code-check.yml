@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, feat/outreach-agent-2-architecture]
+    branches: [main, feat/outreach-agent-2-architecture, feat/telegram-mini-app]
   workflow_dispatch:
 
 permissions:
