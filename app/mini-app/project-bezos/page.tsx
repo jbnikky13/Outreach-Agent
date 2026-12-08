@@ -131,7 +131,7 @@ export default function ProjectBezosPage() {
 
       <section className="tg-panel">
         <div className="tg-panel-head"><h2>{editingId ? "Edit contact profile" : "Create contact profile"}</h2><div className="tg-actions"><button type="button" onClick={useMailboxSuggestion}>Use connected mailbox</button><button type="button" className="tg-small-action" disabled={!!busy} onClick={retrieveMailboxAddress}>{busy==="address"?"Looking up…":"Find mailbox address"}</button></div></div>
-        <p className="tg-note">Email and display name can be suggested from your selected mailbox. The current Gmail connection does not expose postal address/signature settings, so enter or edit the physical address yourself for now.</p>
+        <p className="tg-note">Email and display name come from your selected mailbox. Address lookup checks only profile or signature data already authorized by the connection; if unavailable, enter the physical address yourself. Any found address is a suggestion to review.</p>
         <form className="tg-form" onSubmit={saveProfile}>
           <label>Profile name<input required maxLength={100} value={profileForm.name} onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })} placeholder="Business development profile" /></label>
           <label>Sender email<input required type="email" maxLength={320} value={profileForm.senderEmail} onChange={(e) => setProfileForm({ ...profileForm, senderEmail: e.target.value })} placeholder="you@company.com" /></label>
