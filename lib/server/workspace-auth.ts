@@ -6,6 +6,25 @@ export type AuthorizedWorkspace = { supabase: SupabaseClient; user: User; worksp
 
 const TELEGRAM_SESSION_COOKIE = "oa_telegram_session";
 
+export type TelegramSessionIdentity = {
+  telegram_user_id: string | number;
+  user_id: string;
+  workspace_id: string;
+};
+
+export type TelegramAccountIdentity = TelegramSessionIdentity;
+
+/** A Telegram session remains valid only while its original account link exists. */
+export function telegramSessionMatchesAccount(
+  session: TelegramSessionIdentity,
+  account: TelegramAccountIdentity | null
+): boolean {
+  return !!account &&
+    String(account.telegram_user_id) === String(session.telegram_user_id) &&
+    account.user_id === session.user_id &&
+    account.workspace_id === session.workspace_id;
+}
+
 function required(name: string): string {
   const value = process.env[name]?.trim();
   if (!value) throw new Error(`Missing ${name}`);
@@ -59,7 +78,7 @@ export async function requireWorkspaceAccess(
     const now = new Date().toISOString();
     const { data: session, error: sessionError } = await supabase
       .from("telegram_web_sessions")
-      .select("id,user_id,workspace_id")
+      .select("id,telegram_user_id,user_id,workspace_id")
       .eq("session_hash", sessionHash)
       .is("revoked_at", null)
       .gt("expires_at", now)
@@ -69,6 +88,17 @@ export async function requireWorkspaceAccess(
     const selectedWorkspace = request.headers.get("x-workspace-id");
     if (selectedWorkspace && selectedWorkspace !== session.workspace_id) {
       return { ok: false, status: 403, error: "The requested workspace does not match your Telegram session." };
+    }
+
+    // A session must not outlive the Telegram identity link that created it.
+    // This also prevents a stale session from surviving an unlink/relink cycle.
+    const { data: linkedAccount, error: linkedAccountError } = await supabase
+      .from("telegram_accounts")
+      .select("telegram_user_id,user_id,workspace_id")
+      .eq("telegram_user_id", session.telegram_user_id)
+      .maybeSingle();
+    if (linkedAccountError || !telegramSessionMatchesAccount(session, linkedAccount)) {
+      return { ok: false, status: 401, error: "Your Telegram account link is no longer active. Reconnect your account." };
     }
 
     const { data: authData, error: authError } = await supabase.auth.admin.getUserById(session.user_id);
