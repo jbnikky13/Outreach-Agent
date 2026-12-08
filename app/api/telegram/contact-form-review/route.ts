@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
-import { inspectContactPage, mapContactFields, normalizeWebsite } from "../../../../lib/server/project-bezos";
+import { fetchPublicHtml, inspectContactPage, mapContactFields, normalizeWebsite } from "../../../../lib/server/project-bezos";
 export const runtime="nodejs";
 
 export async function GET(request:Request){
@@ -29,10 +29,9 @@ export async function POST(request:Request){
    const inspection=await inspectContactPage(target);
    if(!inspection.contactPageUrl)return NextResponse.json({error:"No accessible public contact form was detected. Open the official website manually."},{status:422});
    const formTarget=inspection.contactPageUrl;
-   const response=await fetch(formTarget,{redirect:"manual",headers:{accept:"text/html","user-agent":"OutreachAgentResearch/1.0"},signal:AbortSignal.timeout(8000)});
-   if(!response.ok||!(response.headers.get("content-type")??"").includes("text/html"))return NextResponse.json({error:"The contact page could not be inspected safely. Open the official page manually."},{status:422});
-   const html=(await response.text()).slice(0,750000);
-   const fields=mapContactFields(html,profile);
+   const response=await fetchPublicHtml(formTarget);
+   if(!response||response.status<200||response.status>=300||!response.contentType.toLowerCase().includes("text/html"))return NextResponse.json({error:"The contact page could not be inspected safely. Open the official page manually."},{status:422});
+   const fields=mapContactFields(response.html,profile);
    const key=createHash("sha256").update(workspaceId+"|"+companyId+"|"+formTarget+"|"+profileId).digest("hex");
    const {data:existing}=await supabase.from("contact_form_tasks").select("id").eq("workspace_id",workspaceId).eq("idempotency_key",key).maybeSingle();
    if(existing)return NextResponse.json({error:"A preview already exists for this business and profile. Open the existing review task."},{status:409});
