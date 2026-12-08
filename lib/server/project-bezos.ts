@@ -29,7 +29,7 @@ export function mapContactFields(html: string, profile: {
   for (const form of forms) {
     const controls = form.match(/<(?:input|textarea|select)\b[^>]*>/gi) ?? [];
     for (const control of controls) {
-      const attr = (name: string) => control.match(new RegExp(name + "=[\"']([^\"']*)[\"']", "i"))?.[1] ?? "";
+      const attr = (name: string) => control.match(new RegExp("(?:^|\\s)" + name + "=[\\\"']([^\\\"']*)[\\\"']", "i"))?.[1] ?? "";
       const type = (attr("type") || (control.toLowerCase().startsWith("<textarea") ? "textarea" : "text")).toLowerCase();
       if (["hidden","submit","button","reset","file","checkbox","radio","password"].includes(type)) continue;
       const name = attr("name"), id = attr("id"), placeholder = attr("placeholder"), aria = attr("aria-label");
@@ -45,33 +45,61 @@ export function mapContactFields(html: string, profile: {
   return output.slice(0,40);
 }
 
+/**
+ * Brave Search accepts at most 20 results per request. Geographic samples may
+ * contain up to 50 records, so fetch bounded pages and deduplicate by hostname.
+ */
 export async function searchBusinesses(query: string, limit: number, countryCode: string): Promise<DiscoveredBusiness[]> {
   const key = process.env.BRAVE_SEARCH_API_KEY?.trim();
   if (!key) throw new Error("Business discovery is not configured. Add BRAVE_SEARCH_API_KEY to the deployment environment before running discovery.");
-  const url = new URL("https://api.search.brave.com/res/v1/web/search");
-  url.searchParams.set("q", query);
-  url.searchParams.set("count", String(Math.min(50, Math.max(1, limit))));
-  url.searchParams.set("responseFilter", "Webpages");
-  const response = await fetch(url, { headers: { "X-Subscription-Token": key, "Accept": "application/json" }, signal: AbortSignal.timeout(12000) });
-  if (!response.ok) throw new Error("Business search provider returned " + response.status + ".");
-  const payload = await response.json();
-  const values = Array.isArray(payload?.web?.results) ? payload.web.results : [];
-  return values.flatMap((item: any) => {
-    const website = normalizeWebsite(String(item?.url ?? ""));
-    if (!website) return [];
-    const name = String(item?.title ?? "").trim().slice(0,200);
-    if (!name) return [];
-    return [{ name, website, snippet: String(item?.description ?? "").slice(0,1000), sourceUrl: String(item?.url ?? website) }];
-  }).slice(0, limit);
+  const boundedLimit = Math.min(50, Math.max(1, Math.floor(limit)));
+  const country = countryCode.trim().toLowerCase();
+  if (!/^[a-z]{2}$/.test(country)) throw new Error("A valid two-letter country code is required for regional discovery.");
+  const found = new Map<string, DiscoveredBusiness>();
+
+  for (let offset = 0; offset < Math.ceil(boundedLimit / 20) && found.size < boundedLimit; offset++) {
+    const url = new URL("https://api.search.brave.com/res/v1/web/search");
+    url.searchParams.set("q", query);
+    url.searchParams.set("count", String(Math.min(20, boundedLimit - found.size)));
+    url.searchParams.set("offset", String(offset));
+    url.searchParams.set("country", country);
+    url.searchParams.set("search_lang", "en");
+    url.searchParams.set("safesearch", "moderate");
+    url.searchParams.set("result_filter", "web");
+    const response = await fetch(url, {
+      headers: { "X-Subscription-Token": key, "Accept": "application/json" },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!response.ok) throw new Error("Business search provider returned " + response.status + ".");
+    const payload = await response.json();
+    const values = Array.isArray(payload?.web?.results) ? payload.web.results : [];
+    for (const item of values) {
+      const website = normalizeWebsite(String(item?.url ?? ""));
+      if (!website) continue;
+      const parsed = new URL(website);
+      const domain = parsed.hostname.replace(/^www\./, "");
+      if (found.has(domain)) continue;
+      const name = String(item?.title ?? "").trim().slice(0,200);
+      if (!name) continue;
+      found.set(domain, {
+        name, website,
+        snippet: String(item?.description ?? "").slice(0,1000),
+        sourceUrl: String(item?.url ?? website)
+      });
+      if (found.size >= boundedLimit) break;
+    }
+    if (payload?.query?.more_results_available === false || values.length < 20) break;
+  }
+  return [...found.values()].slice(0, boundedLimit);
 }
 
 function isPrivateAddress(address: string): boolean {
-  const lower=address.toLowerCase();
-  if (lower==="::1" || lower==="::" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:")) return true;
-  if (isIP(address)!==4) return false;
-  const p=address.split(".").map(Number);
-  return p[0]===0 || p[0]===10 || p[0]===127 || p[0]===169&&p[1]===254 ||
-    p[0]===172&&p[1]>=16&&p[1]<=31 || p[0]===192&&p[1]===168 || p[0]>=224;
+  const lower = address.toLowerCase();
+  if (lower === "::1" || lower === "::" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:")) return true;
+  if (isIP(address) !== 4) return false;
+  const p = address.split(".").map(Number);
+  return p[0] === 0 || p[0] === 10 || p[0] === 127 || p[0] === 169 && p[1] === 254 ||
+    p[0] === 172 && p[1] >= 16 && p[1] <= 31 || p[0] === 192 && p[1] === 168 || p[0] >= 224;
 }
 
 export async function inspectContactPage(website: string): Promise<{ contactPageUrl: string | null; fields: FormField[] }> {
@@ -79,9 +107,9 @@ export async function inspectContactPage(website: string): Promise<{ contactPage
   if (!safe) return { contactPageUrl: null, fields: [] };
   const base = new URL(safe);
   try {
-    const addresses=await lookup(base.hostname,{all:true,verbatim:true});
-    if(!addresses.length || addresses.some(item=>isPrivateAddress(item.address))) return {contactPageUrl:null,fields:[]};
-  } catch { return {contactPageUrl:null,fields:[]}; }
+    const addresses = await lookup(base.hostname, { all: true, verbatim: true });
+    if (!addresses.length || addresses.some(item => isPrivateAddress(item.address))) return { contactPageUrl: null, fields: [] };
+  } catch { return { contactPageUrl: null, fields: [] }; }
   const candidates = [safe, new URL("/contact", base).toString(), new URL("/contact-us", base).toString()];
   for (const candidate of candidates) {
     try {
