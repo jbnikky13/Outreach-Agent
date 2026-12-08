@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 type Campaign = { id: string; name: string; topic: string | null; goal: string | null; status: string };
 type Prospect = { id: string; name: string; company: string | null; email: string; status: string; campaign_id: string | null };
@@ -101,6 +101,7 @@ export default function TelegramMiniApp() {
   const drafts = useMemo(() => dashboard?.drafts ?? [], [dashboard]);
   const campaigns = dashboard?.campaigns ?? [];
   const prospects = dashboard?.prospects ?? [];
+  const visibleProspects = prospects.filter((prospect) => prospect.campaign_id === selectedCampaign);
   const research = dashboard?.research ?? [];
   const selectedMailbox = mailboxes.find((mailbox) => mailbox.selected && mailbox.active);
 
@@ -167,7 +168,7 @@ export default function TelegramMiniApp() {
     } finally { setBusy(""); }
   }
 
-  async function createCampaign(event: React.FormEvent<HTMLFormElement>) {
+  async function createCampaign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy("campaign-create"); setError(""); setNotice("");
     try {
       const response = await fetch("/api/telegram/campaigns", {
@@ -186,7 +187,7 @@ export default function TelegramMiniApp() {
     } finally { setBusy(""); }
   }
 
-  async function createProspect(event: React.FormEvent<HTMLFormElement>) {
+  async function createProspect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedCampaign) { setError("Select a campaign first."); return; }
     setBusy("prospect-create"); setError(""); setNotice("");
@@ -290,8 +291,8 @@ export default function TelegramMiniApp() {
           <button className="tg-primary" disabled={!!busy || !selectedCampaign}>{busy === "prospect-create" ? "Adding…" : "Add prospect"}</button>
         </form>
         <h2 className="tg-subheading">Prospects</h2>
-        {prospects.map((prospect) => <div className="tg-list-row tg-prospect" key={prospect.id}><div><b>{prospect.name}</b><span>{prospect.company || prospect.email} · {prospect.email}</span></div><button className="tg-small-action" disabled={!!busy || !selectedCampaign || !selectedMailbox} onClick={() => generateDraft(prospect)}>{busy === "generate:" + prospect.id ? "Working…" : "Generate draft"}</button></div>)}
-        {!prospects.length && <p className="tg-empty">No prospects yet.</p>}
+        {visibleProspects.map((prospect) => <div className="tg-list-row tg-prospect" key={prospect.id}><div><b>{prospect.name}</b><span>{prospect.company || prospect.email} · {prospect.email}</span></div><button className="tg-small-action" disabled={!!busy || !selectedCampaign || !selectedMailbox} onClick={() => generateDraft(prospect)}>{busy === "generate:" + prospect.id ? "Working…" : "Generate draft"}</button></div>)}
+        {!visibleProspects.length && <p className="tg-empty">{selectedCampaign ? "No prospects in this campaign yet." : "Create a campaign and select it to view prospects."}</p>}
         {!selectedMailbox && <p className="tg-note">Connect and select your mailbox in Mailboxes to generate drafts.</p>}
       </section>}
 
