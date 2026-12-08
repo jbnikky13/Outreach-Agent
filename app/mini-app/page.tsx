@@ -251,6 +251,7 @@ export default function TelegramMiniApp() {
       {(error || notice) && <section className={error ? "tg-message tg-message-error" : "tg-message"} role={error ? "alert" : "status"}>{error || notice}<button onClick={() => { setError(""); setNotice(""); }} aria-label="Dismiss">×</button></section>}
       <nav className="tg-tabs" aria-label="Workspace sections">
         {(["Overview", "Campaigns", "Prospects", "Approvals", "Research", "Mailboxes"] as View[]).map((item) => <button key={item} className={view === item ? "active" : ""} onClick={() => setView(item)}>{item}</button>)}
+        <button onClick={() => window.location.assign("/mini-app/project-bezos")}>PROJECT BEZOS</button>
       </nav>
 
       {view === "Overview" && <>

@@ -1,0 +1,155 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+
+type Profile = {
+  id: string; name: string; sender_email: string; postal_address: string | null;
+  personnel_name: string | null; inquiry_message: string; address_source: string; is_default: boolean;
+};
+type Batch = {
+  id: string; country_code: string; country_name: string; region: string; city: string | null;
+  industry: string; sample_limit: number; status: string;
+};
+type Mailbox = { id: string; email: string; displayName: string | null; selected: boolean; active: boolean };
+
+const emptyProfile = { name: "", senderEmail: "", postalAddress: "", personnelName: "", inquiryMessage: "", isDefault: false };
+const emptyBatch = { countryCode: "US", countryName: "United States", region: "", city: "", industry: "", sampleLimit: 25, campaignId: "" };
+
+export default function ProjectBezosPage() {
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [batches, setBatches] = useState<Batch[]>([]);
+  const [mailboxes, setMailboxes] = useState<Mailbox[]>([]);
+  const [profileForm, setProfileForm] = useState(emptyProfile);
+  const [editingId, setEditingId] = useState("");
+  const [batchForm, setBatchForm] = useState(emptyBatch);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  async function load() {
+    const [p, b, m] = await Promise.all([
+      fetch("/api/telegram/contact-profiles", { credentials: "same-origin", cache: "no-store" }),
+      fetch("/api/telegram/geo-batches", { credentials: "same-origin", cache: "no-store" }),
+      fetch("/api/mailboxes", { credentials: "same-origin", cache: "no-store" })
+    ]);
+    const [pj, bj, mj] = await Promise.all([p.json(), b.json(), m.json()]);
+    if (!p.ok || !b.ok || !m.ok) throw new Error(pj.error || bj.error || mj.error || "Could not load PROJECT BEZOS.");
+    setProfiles(pj.profiles ?? []); setBatches(bj.batches ?? []); setMailboxes(mj.mailboxes ?? []);
+  }
+
+  useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Could not load PROJECT BEZOS.")); }, []);
+
+  function useMailboxSuggestion() {
+    const mailbox = mailboxes.find((item) => item.selected && item.active);
+    if (!mailbox) { setError("Connect and select a mailbox first."); return; }
+    setProfileForm((current) => ({
+      ...current,
+      senderEmail: mailbox.email,
+      personnelName: current.personnelName || mailbox.displayName || "",
+      name: current.name || "Default sender profile"
+    }));
+    setNotice("Mailbox email and display name copied as editable suggestions. Physical address is not exposed by the current mailbox connection.");
+    setError("");
+  }
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy("profile"); setError(""); setNotice("");
+    try {
+      const url = editingId ? "/api/telegram/contact-profiles/" + editingId : "/api/telegram/contact-profiles";
+      const response = await fetch(url, {
+        method: editingId ? "PATCH" : "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(profileForm)
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Could not save profile.");
+      setProfileForm(emptyProfile); setEditingId(""); await load();
+      setNotice(editingId ? "Contact profile updated." : "Contact profile saved.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not save profile."); }
+    finally { setBusy(""); }
+  }
+
+  function editProfile(profile: Profile) {
+    setEditingId(profile.id);
+    setProfileForm({
+      name: profile.name, senderEmail: profile.sender_email, postalAddress: profile.postal_address ?? "",
+      personnelName: profile.personnel_name ?? "", inquiryMessage: profile.inquiry_message, isDefault: profile.is_default
+    });
+    setError(""); setNotice("Editing " + profile.name);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function deleteProfile(profile: Profile) {
+    if (!window.confirm("Delete the contact profile “" + profile.name + "”?")) return;
+    setBusy("delete:" + profile.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/contact-profiles/" + profile.id, { method: "DELETE", credentials: "same-origin" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Could not delete profile.");
+      await load(); setNotice("Contact profile deleted.");
+      if (editingId === profile.id) { setEditingId(""); setProfileForm(emptyProfile); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not delete profile."); }
+    finally { setBusy(""); }
+  }
+
+  async function createBatch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy("batch"); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/geo-batches", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(batchForm)
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Could not create geographic batch.");
+      await load(); setBatchForm({ ...emptyBatch, countryCode: batchForm.countryCode, countryName: batchForm.countryName });
+      setNotice("Geographic batch saved. Business discovery has not started.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not create batch."); }
+    finally { setBusy(""); }
+  }
+
+  return (
+    <main className="tg-shell">
+      <header className="tg-header">
+        <div className="tg-brand"><div className="tg-mark">PB</div><div><b>PROJECT BEZOS</b><span>Telegram workspace</span></div></div>
+        <button className="tg-logout" onClick={() => window.location.assign("/mini-app")}>Back</button>
+      </header>
+      <section className="tg-welcome"><p className="tg-eyebrow">OUTREACH AGENT · PHASE 1</p><h1>Prepare outreach by region.</h1><p>Manage reusable sender details and create small, focused geographic batches.</p></section>
+      {(error || notice) && <section className={error ? "tg-message tg-message-error" : "tg-message"} role={error ? "alert" : "status"}>{error || notice}<button onClick={() => { setError(""); setNotice(""); }} aria-label="Dismiss">×</button></section>}
+
+      <section className="tg-panel">
+        <div className="tg-panel-head"><h2>{editingId ? "Edit contact profile" : "Create contact profile"}</h2><button type="button" onClick={useMailboxSuggestion}>Use connected mailbox</button></div>
+        <p className="tg-note">Email and display name can be suggested from your selected mailbox. The current Gmail connection does not expose postal address/signature settings, so enter or edit the physical address yourself for now.</p>
+        <form className="tg-form" onSubmit={saveProfile}>
+          <label>Profile name<input required maxLength={100} value={profileForm.name} onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })} placeholder="Business development profile" /></label>
+          <label>Sender email<input required type="email" maxLength={320} value={profileForm.senderEmail} onChange={(e) => setProfileForm({ ...profileForm, senderEmail: e.target.value })} placeholder="you@company.com" /></label>
+          <label>Physical / postal address<textarea rows={2} maxLength={1000} value={profileForm.postalAddress} onChange={(e) => setProfileForm({ ...profileForm, postalAddress: e.target.value })} placeholder="Street, city, state, postal code, country" /></label>
+          <label>Personnel / contact name<input maxLength={160} value={profileForm.personnelName} onChange={(e) => setProfileForm({ ...profileForm, personnelName: e.target.value })} placeholder="Your name or responsible personnel" /></label>
+          <label>Inquiry message<textarea rows={4} maxLength={5000} value={profileForm.inquiryMessage} onChange={(e) => setProfileForm({ ...profileForm, inquiryMessage: e.target.value })} placeholder="Your reusable inquiry message" /></label>
+          <label className="tg-check"><input type="checkbox" checked={profileForm.isDefault} onChange={(e) => setProfileForm({ ...profileForm, isDefault: e.target.checked })} /> Set as default profile</label>
+          <div className="tg-actions"><button className="tg-primary" disabled={!!busy}>{busy === "profile" ? "Saving…" : editingId ? "Update profile" : "Save profile"}</button>{editingId && <button type="button" className="tg-small-action" onClick={() => { setEditingId(""); setProfileForm(emptyProfile); }}>Cancel edit</button>}</div>
+        </form>
+        <h2 className="tg-subheading">Saved contact profiles</h2>
+        {profiles.map((profile) => <div className="tg-list-row" key={profile.id}><div><b>{profile.name} {profile.is_default ? "· Default" : ""}</b><span>{profile.sender_email} · {profile.personnel_name || "No personnel name"} · {profile.postal_address ? "Address saved" : "Address missing"}</span></div><div className="tg-actions"><button className="tg-small-action" onClick={() => editProfile(profile)}>Edit</button><button className="tg-small-action" disabled={!!busy} onClick={() => deleteProfile(profile)}>{busy === "delete:" + profile.id ? "Deleting…" : "Delete"}</button></div></div>)}
+        {!profiles.length && <p className="tg-empty">No contact profiles saved yet.</p>}
+      </section>
+
+      <section className="tg-panel">
+        <h2>Create a geographic batch</h2>
+        <p className="tg-note">Work through one state or region at a time. The batch limit is capped at 50. Saving a batch does not start discovery yet.</p>
+        <form className="tg-form" onSubmit={createBatch}>
+          <label>Country name<input required maxLength={100} value={batchForm.countryName} onChange={(e) => setBatchForm({ ...batchForm, countryName: e.target.value })} /></label>
+          <label>Country code<input required minLength={2} maxLength={2} value={batchForm.countryCode} onChange={(e) => setBatchForm({ ...batchForm, countryCode: e.target.value.toUpperCase() })} placeholder="US" /></label>
+          <label>State / region<input required maxLength={120} value={batchForm.region} onChange={(e) => setBatchForm({ ...batchForm, region: e.target.value })} placeholder="Alabama" /></label>
+          <label>City (optional)<input maxLength={120} value={batchForm.city} onChange={(e) => setBatchForm({ ...batchForm, city: e.target.value })} placeholder="Mobile" /></label>
+          <label>Industry / business type<input required maxLength={160} value={batchForm.industry} onChange={(e) => setBatchForm({ ...batchForm, industry: e.target.value })} placeholder="Marine companies" /></label>
+          <label>Maximum sample size<input required type="number" min={1} max={50} value={batchForm.sampleLimit} onChange={(e) => setBatchForm({ ...batchForm, sampleLimit: Number(e.target.value) })} /></label>
+          <button className="tg-primary" disabled={!!busy}>{busy === "batch" ? "Saving…" : "Save geographic batch"}</button>
+        </form>
+        <h2 className="tg-subheading">Your geographic batches</h2>
+        {batches.map((batch) => <div className="tg-list-row" key={batch.id}><div><b>{batch.industry} · {batch.region}, {batch.country_name}</b><span>{batch.city ? batch.city + " · " : ""}Maximum {batch.sample_limit} businesses · {batch.status}</span></div><small>Not started</small></div>)}
+        {!batches.length && <p className="tg-empty">No geographic batches yet.</p>}
+      </section>
+    </main>
+  );
+}
