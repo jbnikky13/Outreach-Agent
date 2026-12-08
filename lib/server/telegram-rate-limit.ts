@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 
-/** Prefer the platform-provided client address; never persist the raw address. */
+/** Prefer platform-normalized headers over client-supplied proxy-chain prefixes. */
 export function getTelegramRateLimitAddress(request: Request): string | null {
+  const normalized = request.headers.get("x-real-ip")?.trim() || request.headers.get("cf-connecting-ip")?.trim();
   const forwarded = request.headers.get("x-forwarded-for");
-  const candidate = forwarded?.split(",")[0]?.trim() || request.headers.get("x-real-ip")?.trim() || "";
+  const candidate = normalized || forwarded?.split(",").at(-1)?.trim() || "";
   return candidate && candidate.length <= 128 ? candidate : null;
 }
 
