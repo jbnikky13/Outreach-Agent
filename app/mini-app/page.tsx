@@ -6,6 +6,7 @@ type Campaign = { id: string; name: string; topic: string | null; goal: string |
 type Prospect = { id: string; name: string; company: string | null; email: string; status: string; campaign_id: string | null };
 type Draft = { id: string; prospect_id: string; subject: string; body: string; status: "pending" | "approved"; created_at: string };
 type Research = { id: string; company_name: string; website: string | null; industry: string | null; research_status: string };
+type Activity = { id: string; type: string; detail: string | null; created_at: string; prospect_id: string | null; campaign_id: string | null };
 type Mailbox = { id: string; provider: "gmail" | "outlook"; email: string; displayName: string | null; active: boolean; selected: boolean; lastVerifiedAt: string | null };
 type Dashboard = {
   workspace: { id: string; role: string };
@@ -14,6 +15,7 @@ type Dashboard = {
   prospects: Prospect[];
   drafts: Draft[];
   research: Research[];
+  activities: Activity[];
 };
 
 declare global {
@@ -249,6 +251,7 @@ export default function TelegramMiniApp() {
       {(error || notice) && <section className={error ? "tg-message tg-message-error" : "tg-message"} role={error ? "alert" : "status"}>{error || notice}<button onClick={() => { setError(""); setNotice(""); }} aria-label="Dismiss">×</button></section>}
       <nav className="tg-tabs" aria-label="Workspace sections">
         {(["Overview", "Campaigns", "Prospects", "Approvals", "Research", "Mailboxes"] as View[]).map((item) => <button key={item} className={view === item ? "active" : ""} onClick={() => setView(item)}>{item}</button>)}
+        <button onClick={() => window.location.assign("/mini-app/project-bezos")}>PROJECT BEZOS</button>
       </nav>
 
       {view === "Overview" && <>
@@ -266,6 +269,10 @@ export default function TelegramMiniApp() {
         <section className="tg-panel"><div className="tg-panel-head"><h2>Needs your attention</h2><button onClick={() => setView("Approvals")}>Review queue</button></div>
           {drafts.filter((draft) => draft.status === "pending").slice(0, 3).map((draft) => <div className="tg-list-row" key={draft.id}><div><b>{draft.subject}</b><span>{prospects.find((p) => p.id === draft.prospect_id)?.company || "Prospect"} · Awaiting approval</span></div><small>Draft</small></div>)}
           {!drafts.some((draft) => draft.status === "pending") && <p className="tg-empty">No drafts are waiting for approval.</p>}
+        </section>
+        <section className="tg-panel"><h2>Recent activity</h2>
+          {dashboard.activities.map((activity) => <div className="tg-activity-row" key={activity.id}><div><b>{activity.detail || activity.type.replaceAll("_", " ")}</b><span>{activity.type.replaceAll("_", " ")}</span></div><time>{new Date(activity.created_at).toLocaleDateString()}</time></div>)}
+          {!dashboard.activities.length && <p className="tg-empty">Activity will appear here as your team works.</p>}
         </section>
         <section className="tg-panel"><h2>Selected sender</h2>{selectedMailbox ? <div className="tg-list-row"><div><b>{selectedMailbox.email}</b><span>{selectedMailbox.provider.toUpperCase()} · connected</span></div><small>Selected</small></div> : <><p className="tg-empty">Connect your own mailbox to create outreach drafts.</p><button className="tg-primary" onClick={() => setView("Mailboxes")}>Connect mailbox</button></>}</section>
       </>}
