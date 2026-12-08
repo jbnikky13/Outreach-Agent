@@ -38,6 +38,7 @@ export async function POST(request: Request) {
 
     if (campaignError || !campaign) return NextResponse.json({ error: "Campaign not found in this workspace." }, { status: 404 });
     if (prospectError || !prospect) return NextResponse.json({ error: "Prospect not found in this workspace." }, { status: 404 });
+    if (prospect.campaign_id !== campaign.id) return NextResponse.json({ error: "This prospect does not belong to the selected campaign." }, { status: 409 });
     if (!prospect.email) return NextResponse.json({ error: "Prospect has no email address." }, { status: 400 });
 
     const apiKey = process.env.GEMINI_API_KEY?.trim();

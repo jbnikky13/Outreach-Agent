@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 type Campaign = { id: string; name: string; topic: string | null; goal: string | null; status: string };
 type Prospect = { id: string; name: string; company: string | null; email: string; status: string; campaign_id: string | null };
@@ -42,6 +42,8 @@ export default function TelegramMiniApp() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [busy, setBusy] = useState("");
   const [selectedCampaign, setSelectedCampaign] = useState("");
+  const [campaignForm, setCampaignForm] = useState({ name: "", topic: "", goal: "", audience: "" });
+  const [prospectForm, setProspectForm] = useState({ name: "", company: "", email: "", reason: "" });
 
   async function loadDashboard() {
     const response = await fetch("/api/telegram/dashboard", { method: "GET", credentials: "same-origin", cache: "no-store" });
@@ -99,6 +101,7 @@ export default function TelegramMiniApp() {
   const drafts = useMemo(() => dashboard?.drafts ?? [], [dashboard]);
   const campaigns = dashboard?.campaigns ?? [];
   const prospects = dashboard?.prospects ?? [];
+  const visibleProspects = prospects.filter((prospect) => prospect.campaign_id === selectedCampaign);
   const research = dashboard?.research ?? [];
   const selectedMailbox = mailboxes.find((mailbox) => mailbox.selected && mailbox.active);
 
@@ -165,6 +168,45 @@ export default function TelegramMiniApp() {
     } finally { setBusy(""); }
   }
 
+  async function createCampaign(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy("campaign-create"); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/campaigns", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(campaignForm)
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Could not create campaign.");
+      setCampaignForm({ name: "", topic: "", goal: "", audience: "" });
+      await loadDashboard();
+      setSelectedCampaign(payload.campaign.id);
+      setNotice("Campaign created.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Campaign creation failed.");
+    } finally { setBusy(""); }
+  }
+
+  async function createProspect(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedCampaign) { setError("Select a campaign first."); return; }
+    setBusy("prospect-create"); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/prospects", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...prospectForm, campaignId: selectedCampaign })
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Could not add prospect.");
+      setProspectForm({ name: "", company: "", email: "", reason: "" });
+      await loadDashboard();
+      setNotice("Prospect added to the selected campaign.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Prospect creation failed.");
+    } finally { setBusy(""); }
+  }
+
   async function approveDraft(draft: Draft) {
     const prospect = prospects.find((item) => item.id === draft.prospect_id);
     if (!prospect) { setError("The prospect linked to this draft is unavailable."); return; }
@@ -228,12 +270,29 @@ export default function TelegramMiniApp() {
         <section className="tg-panel"><h2>Selected sender</h2>{selectedMailbox ? <div className="tg-list-row"><div><b>{selectedMailbox.email}</b><span>{selectedMailbox.provider.toUpperCase()} · connected</span></div><small>Selected</small></div> : <><p className="tg-empty">Connect your own mailbox to create outreach drafts.</p><button className="tg-primary" onClick={() => setView("Mailboxes")}>Connect mailbox</button></>}</section>
       </>}
 
-      {view === "Campaigns" && <section className="tg-panel"><h2>Campaigns</h2>{campaigns.map((campaign) => <div className="tg-list-row" key={campaign.id}><div><b>{campaign.name}</b><span>{campaign.topic || campaign.goal || "No description"}</span></div><small>{campaign.status}</small></div>)}{!campaigns.length && <p className="tg-empty">No campaigns yet. Campaign creation is not available in this build.</p>}</section>}
+      {view === "Campaigns" && <section className="tg-panel"><h2>Create a campaign</h2>
+        <form className="tg-form" onSubmit={createCampaign}>
+          <label>Campaign name<input required maxLength={120} value={campaignForm.name} onChange={(event) => setCampaignForm({ ...campaignForm, name: event.target.value })} placeholder="e.g. Q1 partnership outreach" /></label>
+          <label>Topic<input maxLength={240} value={campaignForm.topic} onChange={(event) => setCampaignForm({ ...campaignForm, topic: event.target.value })} placeholder="What is this outreach about?" /></label>
+          <label>Goal<textarea maxLength={1000} rows={3} value={campaignForm.goal} onChange={(event) => setCampaignForm({ ...campaignForm, goal: event.target.value })} placeholder="What outcome are you looking for?" /></label>
+          <label>Target audience<input maxLength={500} value={campaignForm.audience} onChange={(event) => setCampaignForm({ ...campaignForm, audience: event.target.value })} placeholder="Who should this campaign reach?" /></label>
+          <button className="tg-primary" disabled={!!busy}>{busy === "campaign-create" ? "Creating…" : "Create campaign"}</button>
+        </form>
+        <h2 className="tg-subheading">Your campaigns</h2>{campaigns.map((campaign) => <div className="tg-list-row" key={campaign.id}><div><b>{campaign.name}</b><span>{campaign.topic || campaign.goal || "No description"}</span></div><small>{campaign.status}</small></div>)}{!campaigns.length && <p className="tg-empty">No campaigns yet.</p>}
+      </section>}
 
-      {view === "Prospects" && <section className="tg-panel"><h2>Prospects</h2>
-        <label className="tg-field">Campaign for draft generation<select value={selectedCampaign} onChange={(event) => setSelectedCampaign(event.target.value)}><option value="">Select campaign</option>{campaigns.map((campaign) => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}</select></label>
-        {prospects.map((prospect) => <div className="tg-list-row tg-prospect" key={prospect.id}><div><b>{prospect.name}</b><span>{prospect.company || prospect.email} · {prospect.email}</span></div><button className="tg-small-action" disabled={!!busy || !selectedCampaign || !selectedMailbox} onClick={() => generateDraft(prospect)}>{busy === "generate:" + prospect.id ? "Working…" : "Generate draft"}</button></div>)}
-        {!prospects.length && <p className="tg-empty">No prospects yet. Prospect creation is not available in this build.</p>}
+      {view === "Prospects" && <section className="tg-panel"><h2>Add a prospect</h2>
+        <label className="tg-field">Campaign<select value={selectedCampaign} onChange={(event) => setSelectedCampaign(event.target.value)} required><option value="">Select campaign</option>{campaigns.map((campaign) => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}</select></label>
+        <form className="tg-form" onSubmit={createProspect}>
+          <label>Full name<input required maxLength={160} value={prospectForm.name} onChange={(event) => setProspectForm({ ...prospectForm, name: event.target.value })} placeholder="Prospect name" /></label>
+          <label>Company<input maxLength={160} value={prospectForm.company} onChange={(event) => setProspectForm({ ...prospectForm, company: event.target.value })} placeholder="Company" /></label>
+          <label>Email address<input required type="email" value={prospectForm.email} onChange={(event) => setProspectForm({ ...prospectForm, email: event.target.value })} placeholder="name@company.com" /></label>
+          <label>Why are they relevant?<textarea rows={3} maxLength={1000} value={prospectForm.reason} onChange={(event) => setProspectForm({ ...prospectForm, reason: event.target.value })} placeholder="Use verified context only." /></label>
+          <button className="tg-primary" disabled={!!busy || !selectedCampaign}>{busy === "prospect-create" ? "Adding…" : "Add prospect"}</button>
+        </form>
+        <h2 className="tg-subheading">Prospects</h2>
+        {visibleProspects.map((prospect) => <div className="tg-list-row tg-prospect" key={prospect.id}><div><b>{prospect.name}</b><span>{prospect.company || prospect.email} · {prospect.email}</span></div><button className="tg-small-action" disabled={!!busy || !selectedCampaign || !selectedMailbox} onClick={() => generateDraft(prospect)}>{busy === "generate:" + prospect.id ? "Working…" : "Generate draft"}</button></div>)}
+        {!visibleProspects.length && <p className="tg-empty">{selectedCampaign ? "No prospects in this campaign yet." : "Create a campaign and select it to view prospects."}</p>}
         {!selectedMailbox && <p className="tg-note">Connect and select your mailbox in Mailboxes to generate drafts.</p>}
       </section>}
 
