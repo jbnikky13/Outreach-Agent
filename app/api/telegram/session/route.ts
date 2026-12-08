@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { validateTelegramWebAppInitData } from "../../../../lib/server/telegram-webapp-auth";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
+import { createTelegramRateLimitKey, getTelegramRateLimitAddress } from "../../../../lib/server/telegram-rate-limit";
 
 export const runtime = "nodejs";
 
@@ -41,6 +42,30 @@ export async function POST(request: Request) {
       return reject("Request origin is not allowed.", 403);
     }
 
+    const address = getTelegramRateLimitAddress(request);
+    if (!address) return reject("Could not verify the request source. Try again through Telegram.", 503);
+
+    const botToken = required("TELEGRAM_BOT_TOKEN");
+    const supabase = createClient(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"), {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
+    const rateLimitKey = createTelegramRateLimitKey(address, botToken);
+    const { data: allowed, error: rateLimitError } = await supabase.rpc("consume_telegram_session_rate_limit", {
+      p_key_hash: rateLimitKey,
+      p_limit: 10,
+      p_window_seconds: 60
+    });
+    if (rateLimitError || typeof allowed !== "boolean") {
+      console.error("Telegram session rate limit unavailable", rateLimitError);
+      return reject("Authentication is temporarily unavailable. Please try again shortly.", 503);
+    }
+    if (!allowed) {
+      const response = reject("Too many sign-in attempts. Wait a minute and try again.", 429);
+      response.headers.set("Retry-After", "60");
+      response.headers.set("Cache-Control", "no-store");
+      return response;
+    }
+
     const contentLength = Number(request.headers.get("content-length") ?? "0");
     if (contentLength > 12_000) return reject("Request body is too large.", 413);
 
@@ -49,10 +74,7 @@ export async function POST(request: Request) {
       return reject("Telegram authentication data is required.", 400);
     }
 
-    const identity = validateTelegramWebAppInitData(body.initData, required("TELEGRAM_BOT_TOKEN"));
-    const supabase = createClient(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"), {
-      auth: { autoRefreshToken: false, persistSession: false }
-    });
+    const identity = validateTelegramWebAppInitData(body.initData, botToken);
 
     const { data: account, error: accountError } = await supabase
       .from("telegram_accounts")

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { telegramSessionMatchesAccount } from "../lib/server/workspace-auth";
+import { createTelegramRateLimitKey, getTelegramRateLimitAddress } from "../lib/server/telegram-rate-limit";
 
 const session = {
   telegram_user_id: "987654321",
@@ -33,4 +34,37 @@ test("compares PostgreSQL bigint identifiers consistently across string and numb
     { ...session, telegram_user_id: 987654321 },
     { ...session, telegram_user_id: "987654321" }
   ), true);
+});
+
+test("uses the rightmost forwarded address when a proxy chain is present", () => {
+  const request = new Request("https://example.test", {
+    headers: { "x-forwarded-for": "203.0.113.10, 10.0.0.2" }
+  });
+  assert.equal(getTelegramRateLimitAddress(request), "10.0.0.2");
+});
+
+test("falls back to the real-ip header", () => {
+  const request = new Request("https://example.test", {
+    headers: { "x-real-ip": "203.0.113.11" }
+  });
+  assert.equal(getTelegramRateLimitAddress(request), "203.0.113.11");
+});
+
+test("returns null when the deployment supplies no client address", () => {
+  assert.equal(getTelegramRateLimitAddress(new Request("https://example.test")), null);
+});
+
+test("hashes rate-limit addresses with a pepper and does not expose the raw address", () => {
+  const address = "203.0.113.12";
+  const key = createTelegramRateLimitKey(address, "test-pepper");
+  assert.match(key, /^[a-f0-9]{64}$/);
+  assert.equal(key.includes(address), false);
+  assert.notEqual(key, createTelegramRateLimitKey(address, "different-pepper"));
+});
+
+test("prefers the platform-normalized real-ip header", () => {
+  const request = new Request("https://example.test", {
+    headers: { "x-real-ip": "203.0.113.13", "x-forwarded-for": "198.51.100.1, 10.0.0.2" }
+  });
+  assert.equal(getTelegramRateLimitAddress(request), "203.0.113.13");
 });
