@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { lookup } from "node:dns/promises";
 
 export type DiscoveredBusiness = { name: string; website: string; snippet: string; sourceUrl: string };
 export type FormField = { name: string; id: string; type: string; label: string; required: boolean; suggestedValue: string; confidence: "high" | "medium" | "low" };
@@ -28,7 +29,7 @@ export function mapContactFields(html: string, profile: {
   for (const form of forms) {
     const controls = form.match(/<(?:input|textarea|select)\b[^>]*>/gi) ?? [];
     for (const control of controls) {
-      const attr = (name: string) => control.match(new RegExp(name + '=["\\']([^"\\']*)["\\']', "i"))?.[1] ?? "";
+      const attr = (name: string) => control.match(new RegExp(name + "=[\"']([^\"']*)[\"']", "i"))?.[1] ?? "";
       const type = (attr("type") || (control.toLowerCase().startsWith("<textarea") ? "textarea" : "text")).toLowerCase();
       if (["hidden","submit","button","reset","file","checkbox","radio","password"].includes(type)) continue;
       const name = attr("name"), id = attr("id"), placeholder = attr("placeholder"), aria = attr("aria-label");
@@ -64,25 +65,38 @@ export async function searchBusinesses(query: string, limit: number): Promise<Di
   }).slice(0, limit);
 }
 
+function isPrivateAddress(address: string): boolean {
+  const lower=address.toLowerCase();
+  if (lower==="::1" || lower==="::" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:")) return true;
+  if (isIP(address)!==4) return false;
+  const p=address.split(".").map(Number);
+  return p[0]===0 || p[0]===10 || p[0]===127 || p[0]===169&&p[1]===254 ||
+    p[0]===172&&p[1]>=16&&p[1]<=31 || p[0]===192&&p[1]===168 || p[0]>=224;
+}
+
 export async function inspectContactPage(website: string): Promise<{ contactPageUrl: string | null; fields: FormField[] }> {
   const safe = normalizeWebsite(website);
   if (!safe) return { contactPageUrl: null, fields: [] };
   const base = new URL(safe);
+  try {
+    const addresses=await lookup(base.hostname,{all:true,verbatim:true});
+    if(!addresses.length || addresses.some(item=>isPrivateAddress(item.address))) return {contactPageUrl:null,fields:[]};
+  } catch { return {contactPageUrl:null,fields:[]}; }
   const candidates = [safe, new URL("/contact", base).toString(), new URL("/contact-us", base).toString()];
   for (const candidate of candidates) {
     try {
       const url = new URL(candidate);
       if (url.hostname !== base.hostname) continue;
       const response = await fetch(url, {
-        redirect: "manual", headers: { "user-agent": "OutreachAgentResearch/1.0 (+contact: site administrator)",
-          accept: "text/html" }, signal: AbortSignal.timeout(7000)
+        redirect: "manual", headers: { "user-agent": "OutreachAgentResearch/1.0", accept: "text/html" },
+        signal: AbortSignal.timeout(7000)
       });
       if (response.status >= 300 && response.status < 400) continue;
       const type = response.headers.get("content-type") ?? "";
       if (!response.ok || !type.includes("text/html")) continue;
       const html = (await response.text()).slice(0, 750_000);
       if (/<form\b[\s\S]*?<\/form>/i.test(html)) return { contactPageUrl: candidate, fields: [] };
-    } catch { /* inaccessible page: continue to the next same-origin candidate */ }
+    } catch { /* inaccessible page: continue to next same-origin candidate */ }
   }
   return { contactPageUrl: null, fields: [] };
 }
