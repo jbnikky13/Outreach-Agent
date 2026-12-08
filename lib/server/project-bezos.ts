@@ -23,28 +23,67 @@ export function normalizeWebsite(raw: string): string | null {
   } catch { return null; }
 }
 
+function decodeHtmlText(value: string): string {
+  return value
+    .replace(/<script\\b[\\s\\S]*?<\\/script>/gi, " ")
+    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;|&#34;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/\\s+/g, " ")
+    .trim();
+}
+
+function readAttribute(tag: string, name: string): string {
+  const escaped = name.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
+  return tag.match(new RegExp("(?:^|\\\\s)" + escaped + "\\\\s*=\\\\s*([\"'])([\\\\s\\\\S]*?)\\\\1", "i"))?.[2] ?? "";
+}
+
 export function mapContactFields(html: string, profile: {
   sender_email: string; postal_address: string | null; personnel_name: string | null; inquiry_message: string;
 }): FormField[] {
-  const forms = html.match(/<form\b[\s\S]*?<\/form>/gi) ?? [];
+  const forms = html.match(/<form\\b[\\s\\S]*?<\\/form>/gi) ?? [];
   const output: FormField[] = [];
   for (const form of forms) {
-    const controls = form.match(/<(?:input|textarea|select)\b[^>]*>/gi) ?? [];
+    const labels = [...form.matchAll(/<label\\b([^>]*)>([\\s\\S]*?)<\\/label>/gi)].map(match => ({
+      forId: readAttribute(match[1], "for"),
+      text: decodeHtmlText(match[2])
+    }));
+    const controls = form.match(/<(?:input|textarea|select)\\b[^>]*>/gi) ?? [];
     for (const control of controls) {
-      const attr = (name: string) => control.match(new RegExp("(?:^|\\s)" + name + "=[\\\"']([^\\\"']*)[\\\"']", "i"))?.[1] ?? "";
-      const type = (attr("type") || (control.toLowerCase().startsWith("<textarea") ? "textarea" : "text")).toLowerCase();
-      if (["hidden","submit","button","reset","file","checkbox","radio","password"].includes(type)) continue;
-      const name = attr("name"), id = attr("id"), placeholder = attr("placeholder"), aria = attr("aria-label");
-      const label = [aria, placeholder, name, id].filter(Boolean).join(" ").toLowerCase();
+      const type = (readAttribute(control, "type") || (control.toLowerCase().startsWith("<textarea") ? "textarea" : "text")).toLowerCase();
+      if (["hidden","submit","button","reset","file","checkbox","radio","password","image"].includes(type)) continue;
+      const name = readAttribute(control, "name"), id = readAttribute(control, "id");
+      const placeholder = readAttribute(control, "placeholder"), aria = readAttribute(control, "aria-label");
+      const labelledBy = readAttribute(control, "aria-labelledby").split(/\\s+/).filter(Boolean);
+      const associated = labels.filter(label => label.forId && label.forId === id || !label.forId && id && new RegExp("<(?:input|textarea|select)\\\\b[^>]*\\\\bid=[\\\\\"']" + id.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&") + "[\\\\\"'][^>]*>", "i").test(label.text)).map(label => label.text);
+      const labelledText = labelledBy.map(labelId => {
+        const found = form.match(new RegExp("<([a-z][a-z0-9]*)\\\\b[^>]*\\\\bid=[\\\\\"']" + labelId.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&") + "[\\\\\"'][^>]*>([\\\\s\\\\S]*?)<\\\\/\\\\1>", "i"));
+        return found ? decodeHtmlText(found[2]) : "";
+      }).filter(Boolean);
+      const label = [aria, ...associated, ...labelledText, placeholder, name, id, readAttribute(control, "autocomplete")].filter(Boolean).join(" ").toLowerCase();
       let suggestedValue = "", confidence: FormField["confidence"] = "low";
-      if (/email|e-mail/.test(label) || type === "email") { suggestedValue = profile.sender_email; confidence = "high"; }
-      else if (/message|comment|inquiry|enquiry|details/.test(label) || type === "textarea") { suggestedValue = profile.inquiry_message; confidence = profile.inquiry_message ? "high" : "low"; }
-      else if (/address|street|postal|zip|postcode/.test(label)) { suggestedValue = profile.postal_address ?? ""; confidence = suggestedValue ? "medium" : "low"; }
-      else if (/name|contact|person/.test(label)) { suggestedValue = profile.personnel_name ?? ""; confidence = suggestedValue ? "medium" : "low"; }
-      if (suggestedValue) output.push({ name, id, type, label: label.slice(0,160), required: /required/i.test(control), suggestedValue, confidence });
+      if (/email|e-mail/.test(label) || type === "email" || /email/.test(readAttribute(control, "autocomplete"))) {
+        suggestedValue = profile.sender_email; confidence = "high";
+      } else if (/message|comment|inquiry|enquiry|details|how can we help|description/.test(label) || type === "textarea") {
+        suggestedValue = profile.inquiry_message; confidence = profile.inquiry_message ? "high" : "low";
+      } else if (/address|street|postal|zip|postcode/.test(label)) {
+        suggestedValue = profile.postal_address ?? ""; confidence = suggestedValue ? "medium" : "low";
+      } else if (/contact.?name|full.?name|your.?name|personnel|first.?name|last.?name/.test(label)) {
+        suggestedValue = profile.personnel_name ?? ""; confidence = suggestedValue ? "medium" : "low";
+      }
+      if (suggestedValue) output.push({
+        name, id, type, label: label.slice(0, 240),
+        required: /\\brequired\\b/i.test(control) || readAttribute(control, "aria-required").toLowerCase() === "true",
+        suggestedValue, confidence
+      });
     }
   }
-  return output.slice(0,40);
+  return output.slice(0, 40);
 }
 
 /**
