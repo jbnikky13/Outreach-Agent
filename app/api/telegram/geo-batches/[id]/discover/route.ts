@@ -16,7 +16,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   await supabase.from("geo_target_batches").update({status:"researching",updated_at:new Date().toISOString()}).eq("id",id).eq("workspace_id",workspaceId);
   try {
     const query=[batch.industry,batch.city,batch.region,batch.country_name,"companies official website"].filter(Boolean).join(" ");
-    const results=await searchBusinesses(query,batch.sample_limit);
+    const results=await searchBusinesses(query,batch.sample_limit,batch.country_code);
     const saved=[];
     for(const result of results) {
       const website=normalizeWebsite(result.website);
