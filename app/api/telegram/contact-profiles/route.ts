@@ -36,6 +36,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "A profile name and valid sender email are required." }, { status: 400 });
     }
     const { supabase, user, workspaceId } = access.context;
+    const sourceMailboxId = typeof body?.sourceMailboxId === "string" && body.sourceMailboxId.trim()
+      ? body.sourceMailboxId.trim() : null;
+    if (sourceMailboxId) {
+      if (!/^[0-9a-f-]{36}$/i.test(sourceMailboxId)) {
+        return NextResponse.json({ error: "Invalid source mailbox." }, { status: 400 });
+      }
+      const { data: sourceMailbox } = await supabase.from("mailboxes").select("id")
+        .eq("id", sourceMailboxId).eq("workspace_id", workspaceId)
+        .eq("connected_by", user.id).eq("active", true).maybeSingle();
+      if (!sourceMailbox) return NextResponse.json({ error: "Source mailbox is not active in your account." }, { status: 400 });
+    }
     if (isDefault) {
       const { error: clearError } = await supabase.from("contact_profiles")
         .update({ is_default: false }).eq("workspace_id", workspaceId).eq("is_default", true);
@@ -46,7 +57,7 @@ export async function POST(request: Request) {
       postal_address: postalAddress || null, personnel_name: personnelName || null,
       inquiry_message: inquiryMessage, is_default: isDefault,
       address_source: body?.addressSource === "mailbox_profile" || body?.addressSource === "mailbox_signature" ? body.addressSource : "manual",
-      source_mailbox_id: typeof body?.sourceMailboxId === "string" ? body.sourceMailboxId : null
+      source_mailbox_id: sourceMailboxId
     }).select("id,name,sender_email,postal_address,personnel_name,inquiry_message,address_source,source_mailbox_id,is_default,created_at,updated_at").single();
     if (error || !data) throw error ?? new Error("Profile insert returned no row.");
     await supabase.from("audit_logs").insert({
