@@ -108,7 +108,7 @@ function readResultUrl(raw: string): string | null {
 export function parseDuckDuckGoResults(html: string, limit: number): DiscoveredBusiness[] {
   const boundedLimit = Math.min(50, Math.max(1, Math.floor(limit)));
   const found = new Map<string, DiscoveredBusiness>();
-  const blocks = html.match(/<div\b[^>]*class=["'][^"']*result[^"']*["'][^>]*>[\s\S]*?(?=<div\b[^>]*class=["'][^"']*result[^"']*["']|$)/gi) ?? [];
+  const blocks = html.match(/<div\b[^>]*class=["'][^"']*\bresult\b[^"']*["'][^>]*>[\s\S]*?(?=<div\b[^>]*class=["'][^"']*\bresult\b[^"']*["']|$)/gi) ?? [];
   for (const block of blocks) {
     const link = block.match(/<a\b([^>]*)>([\s\S]*?)<\/a>/i);
     if (!link) continue;
