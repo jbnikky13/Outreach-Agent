@@ -14,6 +14,7 @@ type Mailbox = { id: string; email: string; displayName: string | null; selected
 
 const emptyProfile = { name: "", senderEmail: "", postalAddress: "", personnelName: "", inquiryMessage: "", isDefault: false };
 const emptyBatch = { countryCode: "US", countryName: "United States", region: "", city: "", industry: "", sampleLimit: 25, campaignId: "" };
+const emptyManualCompany = { companyName: "", website: "", industry: "", headquarters: "", description: "" };
 
 export default function ProjectBezosPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -22,6 +23,7 @@ export default function ProjectBezosPage() {
   const [profileForm, setProfileForm] = useState(emptyProfile);
   const [editingId, setEditingId] = useState("");
   const [batchForm, setBatchForm] = useState(emptyBatch);
+  const [manualCompany, setManualCompany] = useState(emptyManualCompany);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -120,6 +122,24 @@ export default function ProjectBezosPage() {
     finally { setBusy(""); }
   }
 
+  async function addManualCompany(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy("manual-company"); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/companies", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(manualCompany)
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Could not add this business.");
+      setManualCompany(emptyManualCompany);
+      setNotice(payload.contactPageFound
+        ? "Business saved. A contact page was detected for review; no message was sent."
+        : "Business saved. No contact page was detected; you can add or inspect it later.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not add this business."); }
+    finally { setBusy(""); }
+  }
+
   return (
     <main className="tg-shell">
       <header className="tg-header">
@@ -161,6 +181,19 @@ export default function ProjectBezosPage() {
         <h2 className="tg-subheading">Your geographic batches</h2>
         {batches.map((batch) => <div className="tg-list-row" key={batch.id}><div><b>{batch.industry} · {batch.region}, {batch.country_name}</b><span>{batch.city ? batch.city + " · " : ""}Maximum {batch.sample_limit} businesses · {batch.status}</span></div><small>Not started</small></div>)}
         {!batches.length && <p className="tg-empty">No geographic batches yet.</p>}
+      </section>
+
+      <section className="tg-panel">
+        <h2>Add a business manually</h2>
+        <p className="tg-note">Use this when free search is unavailable or returns incomplete results. Enter a business you have identified; the app checks its public website for a contact page. This does not contact the business or submit a form.</p>
+        <form className="tg-form" onSubmit={addManualCompany}>
+          <label>Business name<input required minLength={2} maxLength={200} value={manualCompany.companyName} onChange={(e) => setManualCompany({ ...manualCompany, companyName: e.target.value })} placeholder="Company name" /></label>
+          <label>Official website (HTTPS)<input required type="url" maxLength={500} value={manualCompany.website} onChange={(e) => setManualCompany({ ...manualCompany, website: e.target.value })} placeholder="https://example.com" /></label>
+          <label>Industry (optional)<input maxLength={160} value={manualCompany.industry} onChange={(e) => setManualCompany({ ...manualCompany, industry: e.target.value })} placeholder="Industry or business type" /></label>
+          <label>Location / headquarters (optional)<input maxLength={240} value={manualCompany.headquarters} onChange={(e) => setManualCompany({ ...manualCompany, headquarters: e.target.value })} placeholder="City, state, country" /></label>
+          <label>Notes (optional)<textarea rows={2} maxLength={1000} value={manualCompany.description} onChange={(e) => setManualCompany({ ...manualCompany, description: e.target.value })} placeholder="Why this business is relevant" /></label>
+          <button className="tg-primary" disabled={!!busy}>{busy === "manual-company" ? "Saving and checking website…" : "Add business for review"}</button>
+        </form>
       </section>
     </main>
   );

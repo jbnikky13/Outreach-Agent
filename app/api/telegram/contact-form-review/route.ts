@@ -46,12 +46,21 @@ export async function POST(request:Request){
   if(body?.action==="approve"){
    const taskId=String(body.taskId??"");
    if(!/^[0-9a-f-]{36}$/i.test(taskId))return NextResponse.json({error:"Invalid review task."},{status:400});
-   const {data:task}=await supabase.from("contact_form_tasks").select("id,status,form_url,proposed_values").eq("id",taskId).eq("workspace_id",workspaceId).maybeSingle();
+   const {data:task}=await supabase.from("contact_form_tasks").select("id,status,form_url,proposed_values,form_fields").eq("id",taskId).eq("workspace_id",workspaceId).maybeSingle();
    if(!task)return NextResponse.json({error:"Review task not found."},{status:404});
    if(task.status!=="needs_review")return NextResponse.json({error:"This task is no longer awaiting approval."},{status:409});
+   const fields=Array.isArray(task.form_fields)?task.form_fields:[];
+   const submittedValues=body.values;
+   if(!submittedValues||typeof submittedValues!=="object"||Array.isArray(submittedValues))return NextResponse.json({error:"Reviewed field values are required."},{status:400});
+   const allowedKeys=new Set(fields.slice(0,40).map((field:any,index:number)=>String(field?.name||field?.id||"field_"+index)));
+   const approvedValues:Record<string,string>={};
+   for(const [key,value] of Object.entries(submittedValues)){
+    if(!allowedKeys.has(key)||typeof value!=="string"||value.length>10000)return NextResponse.json({error:"One or more reviewed field values are invalid."},{status:400});
+    approvedValues[key]=value;
+   }
    const {data,error}=await supabase.from("contact_form_tasks").update({
     status:"approved_for_manual_entry",approved_by:user.id,approved_at:new Date().toISOString(),
-    reviewed_by:user.id,reviewed_at:new Date().toISOString(),approved_values:body.values&&typeof body.values==="object"?body.values:task.proposed_values,
+    reviewed_by:user.id,reviewed_at:new Date().toISOString(),approved_values:approvedValues,
     updated_at:new Date().toISOString()
    }).eq("id",taskId).eq("workspace_id",workspaceId).eq("status","needs_review")
     .select("id,status,form_url,approved_values,approved_at").maybeSingle();
