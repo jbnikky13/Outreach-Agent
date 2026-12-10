@@ -84,52 +84,78 @@ export function mapContactFields(html: string, profile: {
   return output.slice(0, 40);
 }
 
+function decodeHtmlAttribute(value: string): string {
+  return value
+    .replace(/&amp;/gi, "&").replace(/&quot;|&#34;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">").replace(/&#x2F;/gi, "/");
+}
+
+function readResultUrl(raw: string): string | null {
+  const decoded = decodeHtmlAttribute(raw);
+  try {
+    const candidate = decoded.startsWith("//") ? "https:" + decoded : decoded;
+    const parsed = new URL(candidate, "https://html.duckduckgo.com");
+    if (parsed.hostname === "duckduckgo.com" || parsed.hostname.endsWith(".duckduckgo.com")) {
+      const target = parsed.searchParams.get("uddg");
+      return target ? normalizeWebsite(target) : null;
+    }
+    return normalizeWebsite(parsed.toString());
+  } catch { return null; }
+}
+
+/** Parse DuckDuckGo's public HTML results without relying on an API key. */
+export function parseDuckDuckGoResults(html: string, limit: number): DiscoveredBusiness[] {
+  const boundedLimit = Math.min(50, Math.max(1, Math.floor(limit)));
+  const found = new Map<string, DiscoveredBusiness>();
+  const blocks = html.match(/<div\\b[^>]*class=["'][^"']*result[^"']*["'][^>]*>[\\s\\S]*?(?=<div\\b[^>]*class=["'][^"']*result[^"']*["']|$)/gi) ?? [];
+  for (const block of blocks) {
+    const link = block.match(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/i);
+    if (!link) continue;
+    const rawHref = readAttribute(link[1], "href");
+    const website = readResultUrl(rawHref);
+    if (!website) continue;
+    const domain = new URL(website).hostname.replace(/^www\\./, "");
+    if (found.has(domain)) continue;
+    const title = decodeHtmlText(link[2]).slice(0, 200);
+    if (!title) continue;
+    const snippetMatch = block.match(/<(?:a|div|td)\\b[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:a|div|td)>/i);
+    found.set(domain, {
+      name: title,
+      website,
+      snippet: snippetMatch ? decodeHtmlText(snippetMatch[1]).slice(0, 1000) : "",
+      sourceUrl: website
+    });
+    if (found.size >= boundedLimit) break;
+  }
+  return [...found.values()].slice(0, boundedLimit);
+}
+
 /**
- * Brave Search accepts at most 20 results per request. Geographic samples may
- * contain up to 50 records, so fetch bounded pages and deduplicate by hostname.
+ * Uses DuckDuckGo's public HTML search page. No API key or paid subscription
+ * is required. Search results are unverified leads and remain in needs_review.
  */
 export async function searchBusinesses(query: string, limit: number, countryCode: string): Promise<DiscoveredBusiness[]> {
-  const key = process.env.BRAVE_SEARCH_API_KEY?.trim();
-  if (!key) throw new Error("Business discovery is not configured. Add BRAVE_SEARCH_API_KEY to the deployment environment before running discovery.");
   const boundedLimit = Math.min(50, Math.max(1, Math.floor(limit)));
   const country = countryCode.trim().toLowerCase();
   if (!/^[a-z]{2}$/.test(country)) throw new Error("A valid two-letter country code is required for regional discovery.");
-  const found = new Map<string, DiscoveredBusiness>();
-
-  for (let offset = 0; offset < Math.ceil(boundedLimit / 20) && found.size < boundedLimit; offset++) {
-    const url = new URL("https://api.search.brave.com/res/v1/web/search");
-    url.searchParams.set("q", query);
-    url.searchParams.set("count", String(Math.min(20, boundedLimit - found.size)));
-    url.searchParams.set("offset", String(offset));
-    url.searchParams.set("country", country);
-    url.searchParams.set("search_lang", "en");
-    url.searchParams.set("safesearch", "moderate");
-    url.searchParams.set("result_filter", "web");
-    const response = await fetch(url, {
-      headers: { "X-Subscription-Token": key, "Accept": "application/json" },
-      signal: AbortSignal.timeout(12000)
-    });
-    if (!response.ok) throw new Error("Business search provider returned " + response.status + ".");
-    const payload = await response.json();
-    const values = Array.isArray(payload?.web?.results) ? payload.web.results : [];
-    for (const item of values) {
-      const website = normalizeWebsite(String(item?.url ?? ""));
-      if (!website) continue;
-      const parsed = new URL(website);
-      const domain = parsed.hostname.replace(/^www\./, "");
-      if (found.has(domain)) continue;
-      const name = String(item?.title ?? "").trim().slice(0,200);
-      if (!name) continue;
-      found.set(domain, {
-        name, website,
-        snippet: String(item?.description ?? "").slice(0,1000),
-        sourceUrl: String(item?.url ?? website)
-      });
-      if (found.size >= boundedLimit) break;
-    }
-    if (payload?.query?.more_results_available === false || values.length < 20) break;
-  }
-  return [...found.values()].slice(0, boundedLimit);
+  const url = new URL("https://html.duckduckgo.com/html/");
+  url.searchParams.set("q", query);
+  url.searchParams.set("kl", country + "-en");
+  const response = await fetch(url, {
+    headers: {
+      "Accept": "text/html,application/xhtml+xml",
+      "User-Agent": "Mozilla/5.0 (compatible; OutreachAgentResearch/1.0)"
+    },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error("DuckDuckGo search is temporarily unavailable (" + response.status + "). You can add businesses manually.");
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("text/html")) throw new Error("DuckDuckGo returned an unexpected response. You can add businesses manually.");
+  const html = (await response.text()).slice(0, 1_500_000);
+  const results = parseDuckDuckGoResults(html, boundedLimit);
+  if (!results.length) throw new Error("DuckDuckGo returned no parseable business results. You can add businesses manually.");
+  return results;
 }
 
 function isPrivateAddress(address: string): boolean {
