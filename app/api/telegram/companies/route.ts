@@ -31,7 +31,7 @@ export async function POST(request:Request){
    const {data:batch}=await supabase.from("geo_target_batches").select("id").eq("id",batchId).eq("workspace_id",workspaceId).maybeSingle();
    if(!batch)return NextResponse.json({error:"Geographic batch not found in this workspace."},{status:404});
   }
-  const domain=new URL(website).hostname.replace(/^www\\./,"");
+  const domain=new URL(website).hostname.replace(/^www\./,"");
   const form=await inspectContactPage(website);
   const values={
    workspace_id:workspaceId,company_name:companyName,website,normalized_domain:domain,
