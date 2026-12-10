@@ -108,18 +108,18 @@ function readResultUrl(raw: string): string | null {
 export function parseDuckDuckGoResults(html: string, limit: number): DiscoveredBusiness[] {
   const boundedLimit = Math.min(50, Math.max(1, Math.floor(limit)));
   const found = new Map<string, DiscoveredBusiness>();
-  const blocks = html.match(/<div\\b[^>]*class=["'][^"']*result[^"']*["'][^>]*>[\\s\\S]*?(?=<div\\b[^>]*class=["'][^"']*result[^"']*["']|$)/gi) ?? [];
+  const blocks = html.match(/<div\b[^>]*class=["'][^"']*result[^"']*["'][^>]*>[\s\S]*?(?=<div\b[^>]*class=["'][^"']*result[^"']*["']|$)/gi) ?? [];
   for (const block of blocks) {
-    const link = block.match(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/i);
+    const link = block.match(/<a\b([^>]*)>([\s\S]*?)<\/a>/i);
     if (!link) continue;
     const rawHref = readAttribute(link[1], "href");
     const website = readResultUrl(rawHref);
     if (!website) continue;
-    const domain = new URL(website).hostname.replace(/^www\\./, "");
+    const domain = new URL(website).hostname.replace(/^www\./, "");
     if (found.has(domain)) continue;
     const title = decodeHtmlText(link[2]).slice(0, 200);
     if (!title) continue;
-    const snippetMatch = block.match(/<(?:a|div|td)\\b[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/(?:a|div|td)>/i);
+    const snippetMatch = block.match(/<(?:a|div|td)\b[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div|td)>/i);
     found.set(domain, {
       name: title,
       website,
