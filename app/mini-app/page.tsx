@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { getSupabaseBrowserClient } from "../../lib/supabase";
 
 type Campaign = { id: string; name: string; topic: string | null; goal: string | null; status: string };
 type Prospect = { id: string; name: string; company: string | null; email: string; status: string; campaign_id: string | null };
@@ -46,6 +47,13 @@ export default function TelegramMiniApp() {
   const [selectedCampaign, setSelectedCampaign] = useState("");
   const [campaignForm, setCampaignForm] = useState({ name: "", topic: "", goal: "", audience: "" });
   const [prospectForm, setProspectForm] = useState({ name: "", company: "", email: "", reason: "" });
+  const [needsLink, setNeedsLink] = useState(false);
+  const [linkEmail, setLinkEmail] = useState("");
+  const [linkPassword, setLinkPassword] = useState("");
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkMessage, setLinkMessage] = useState("");
+  const [workspaceOptions, setWorkspaceOptions] = useState<Array<{ id: string; name: string; role: string }>>([]);
+  const [selectedWorkspace, setSelectedWorkspace] = useState("");
 
   async function loadDashboard() {
     const response = await fetch("/api/telegram/dashboard", { method: "GET", credentials: "same-origin", cache: "no-store" });
@@ -82,7 +90,13 @@ export default function TelegramMiniApp() {
             body: JSON.stringify({ initData: telegram.initData })
           });
           const result = await exchange.json();
-          if (!exchange.ok) throw new Error(result.error || "Telegram sign-in failed.");
+          if (!exchange.ok) {
+            if (exchange.status === 403 && String(result.error || "").toLowerCase().includes("not linked")) {
+              setNeedsLink(true);
+              return;
+            }
+            throw new Error(result.error || "Telegram sign-in failed.");
+          }
         }
         await refresh();
         const query = new URLSearchParams(window.location.search);
@@ -106,6 +120,70 @@ export default function TelegramMiniApp() {
   const visibleProspects = prospects.filter((prospect) => prospect.campaign_id === selectedCampaign);
   const research = dashboard?.research ?? [];
   const selectedMailbox = mailboxes.find((mailbox) => mailbox.selected && mailbox.active);
+
+  async function linkTelegramAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLinkBusy(true); setError(""); setLinkMessage("");
+    try {
+      const telegram = window.Telegram?.WebApp;
+      if (!telegram?.initData) throw new Error("Open this screen from the Outreach Agent bot in Telegram.");
+
+      const supabase = getSupabaseBrowserClient();
+      let accessToken = (await supabase.auth.getSession()).data.session?.access_token;
+      if (!accessToken) {
+        const { data, error: signInError } = await supabase.auth.signInWithPassword({
+          email: linkEmail.trim(),
+          password: linkPassword
+        });
+        if (signInError || !data.session?.access_token) {
+          throw new Error(signInError?.message || "Email or password could not be verified.");
+        }
+        accessToken = data.session.access_token;
+      }
+
+      const response = await fetch("/api/telegram/link-account", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + accessToken
+        },
+        body: JSON.stringify({
+          initData: telegram.initData,
+          ...(selectedWorkspace ? { workspaceId: selectedWorkspace } : {})
+        })
+      });
+      const payload = await response.json();
+      if (response.status === 409 && payload.needsWorkspaceSelection && Array.isArray(payload.workspaces)) {
+        setWorkspaceOptions(payload.workspaces);
+        setSelectedWorkspace(payload.workspaces[0]?.id || "");
+        setLinkMessage("This account belongs to more than one workspace. Choose the workspace to connect to Telegram.");
+        return;
+      }
+      if (!response.ok) throw new Error(payload.error || "Could not link your Telegram account.");
+
+      const exchange = await fetch("/api/telegram/session", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ initData: telegram.initData })
+      });
+      const sessionResult = await exchange.json();
+      if (!exchange.ok) {
+        throw new Error(sessionResult.error || "Your account is linked, but the Mini App session could not be started. Close and reopen the Mini App.");
+      }
+
+      await supabase.auth.signOut();
+      setNeedsLink(false);
+      setLinkPassword("");
+      await refresh();
+      setNotice("Your Outreach Agent account is securely linked to Telegram.");
+    } catch (cause) {
+      setLinkMessage(cause instanceof Error ? cause.message : "Account linking failed.");
+    } finally {
+      setLinkBusy(false);
+    }
+  }
 
   async function logout() {
     setLoggingOut(true);
@@ -231,8 +309,28 @@ export default function TelegramMiniApp() {
 
   if (loading) return <main className="tg-shell"><div className="tg-loading"><div className="tg-mark">OA</div><h1>Outreach Agent</h1><p>Securing your Telegram session…</p></div></main>;
 
+  if (needsLink) return (
+    <main className="tg-shell">
+      <section className="tg-error">
+        <div className="tg-mark">OA</div>
+        <p className="tg-eyebrow">SECURE TELEGRAM SETUP</p>
+        <h1>Connect your Outreach Agent account</h1>
+        <p>Sign in with the email and password for your existing, invited Outreach Agent account. We’ll link this Telegram identity to a workspace you already belong to.</p>
+        <form className="tg-form" onSubmit={linkTelegramAccount}>
+          <label>Email address<input type="email" autoComplete="username" required value={linkEmail} onChange={(event) => setLinkEmail(event.target.value)} placeholder="you@example.com" /></label>
+          <label>Password<input type="password" autoComplete="current-password" required minLength={8} value={linkPassword} onChange={(event) => setLinkPassword(event.target.value)} placeholder="Your account password" /></label>
+          {workspaceOptions.length > 0 && <label>Workspace<select required value={selectedWorkspace} onChange={(event) => setSelectedWorkspace(event.target.value)}>{workspaceOptions.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name} · {workspace.role}</option>)}</select></label>}
+          {linkMessage && <p className="tg-note" role="alert">{linkMessage}</p>}
+          <button className="tg-primary" type="submit" disabled={linkBusy}>{linkBusy ? "Verifying and connecting…" : workspaceOptions.length ? "Connect selected workspace" : "Verify and connect"}</button>
+        </form>
+        <p className="tg-note">Only existing workspace members can connect. Your password is verified by Supabase; it is not sent to the Telegram bot. No emails or website forms are sent or submitted during setup.</p>
+        <button className="tg-secondary" onClick={() => window.Telegram?.WebApp?.close()}>Close Mini App</button>
+      </section>
+    </main>
+  );
+
   if (error && !dashboard) return (
-    <main className="tg-shell"><section className="tg-error"><div className="tg-mark">OA</div><p className="tg-eyebrow">TELEGRAM WORKSPACE</p><h1>You’re not connected yet</h1><p>{error}</p><button className="tg-primary" onClick={() => window.Telegram?.WebApp?.close()}>Close Mini App</button></section></main>
+    <main className="tg-shell"><section className="tg-error"><div className="tg-mark">OA</div><p className="tg-eyebrow">TELEGRAM WORKSPACE</p><h1>Unable to open your workspace</h1><p>{error}</p><button className="tg-primary" onClick={() => window.Telegram?.WebApp?.close()}>Close Mini App</button></section></main>
   );
 
   if (!dashboard) return <main className="tg-shell"><section className="tg-error"><p>{error || "Workspace unavailable."}</p></section></main>;

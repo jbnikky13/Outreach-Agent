@@ -108,7 +108,7 @@ export async function POST(request: Request) {
       const miniAppUrl = new URL("/mini-app", required("APP_BASE_URL")).toString();
       await reply(
         chatId,
-        "Welcome to Outreach Agent. Open your workspace below. If your Telegram account is not linked yet, contact your workspace administrator.",
+        "Welcome to Outreach Agent. Open your workspace below. If this is your first visit, sign in with the email and password for your existing invited workspace account to securely connect Telegram.",
         { inline_keyboard: [[{ text: "Open Outreach Agent", web_app: { url: miniAppUrl } }]] }
       );
       return NextResponse.json({ ok: true });
