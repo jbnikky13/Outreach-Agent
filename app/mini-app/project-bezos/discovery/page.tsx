@@ -125,7 +125,7 @@ export default function ProjectBezosDiscoveryPage() {
       {(error || notice) && <section className={error ? "tg-message tg-message-error" : "tg-message"} role={error ? "alert" : "status"}>{error || notice}</section>}
       <section className="tg-panel">
         <h2>Geographic batches</h2>
-        <p className="tg-note">Each search is limited to the batch sample size. Configure BRAVE_SEARCH_API_KEY in the deployment environment before discovery can run.</p>
+        <p className="tg-note">Each search is limited to the batch sample size. Discovery uses the free DuckDuckGo HTML search endpoint; no API key or paid search plan is required. Results are unverified leads and must be reviewed.</p>
         {batches.map(batch => <div className="tg-list-row" key={batch.id}>
           <div><b>{batch.industry} · {batch.region}, {batch.country_name}</b><span>Limit {batch.sample_limit} · {batch.status}</span></div>
           <button className="tg-small-action" disabled={!!busy || batch.status === "researching"} onClick={() => discover(batch)}>{busy === batch.id ? "Searching…" : "Discover businesses"}</button>
