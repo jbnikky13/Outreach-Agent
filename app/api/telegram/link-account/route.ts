@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     const contentLength = Number(request.headers.get("content-length") ?? "0");
     if (contentLength > 12_000) return reject("Request body is too large.", 413);
 
-    const accessToken = (request.headers.get("authorization") ?? "").match(/^Bearer\\s+(.+)$/i)?.[1];
+    const accessToken = (request.headers.get("authorization") ?? "").match(/^Bearer\s+(.+)$/i)?.[1];
     if (!accessToken || accessToken.length > 8_192) {
       return reject("Sign in with your Outreach Agent account first.", 401);
     }
