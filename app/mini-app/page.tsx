@@ -123,6 +123,24 @@ export default function TelegramMiniApp() {
   const research = dashboard?.research ?? [];
   const selectedMailbox = mailboxes.find((mailbox) => mailbox.selected && mailbox.active);
 
+  async function signInWithProvider(provider: "azure" | "google") {
+    setRegisterBusy(true); setError(""); setLinkMessage("");
+    try {
+      const supabase = getSupabaseBrowserClient();
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: {
+          redirectTo: new URL("/mini-app", window.location.origin).toString(),
+          ...(provider === "azure" ? { scopes: "email" } : {})
+        }
+      });
+      if (oauthError) throw new Error(oauthError.message);
+    } catch (cause) {
+      setLinkMessage(cause instanceof Error ? cause.message : "Social sign-in could not be started.");
+      setRegisterBusy(false);
+    }
+  }
+
   async function registerAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setRegisterBusy(true); setError(""); setLinkMessage("");
@@ -153,8 +171,8 @@ export default function TelegramMiniApp() {
     }
   }
 
-  async function linkTelegramAccount(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function linkTelegramAccount(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     setLinkBusy(true); setError(""); setLinkMessage("");
     try {
       const telegram = window.Telegram?.WebApp;
@@ -348,6 +366,11 @@ export default function TelegramMiniApp() {
         <p className="tg-eyebrow">SECURE TELEGRAM SETUP</p>
         <h1>Connect your Outreach Agent account</h1>
         <p>{registerMode ? "Create a new Outreach Agent account with any valid email address, including Outlook or Gmail. No invitation or personal Supabase access is required." : "Sign in to an existing Outreach Agent account, or create a new one. New users automatically receive their own private workspace."}</p>
+        <div className="tg-connect-actions" aria-label="Alternative sign-in methods">
+          <button className="tg-secondary" type="button" disabled={registerBusy || linkBusy} onClick={() => signInWithProvider("azure")}>Continue with Microsoft</button>
+          <button className="tg-secondary" type="button" disabled={registerBusy || linkBusy} onClick={() => signInWithProvider("google")}>Continue with Google</button>
+        </div>
+        <p className="tg-note">Social sign-in uses your Microsoft or Google account. No Supabase organisation membership is required.</p>
         <form className="tg-form" onSubmit={registerMode ? registerAccount : linkTelegramAccount}>
           <label>Email address<input type="email" autoComplete="username" required value={linkEmail} onChange={(event) => setLinkEmail(event.target.value)} placeholder="you@example.com" /></label>
           <label>Password<input type="password" autoComplete={registerMode ? "new-password" : "current-password"} required minLength={8} value={linkPassword} onChange={(event) => setLinkPassword(event.target.value)} placeholder={registerMode ? "Create a password (8+ characters)" : "Your account password"} /></label>
@@ -355,6 +378,7 @@ export default function TelegramMiniApp() {
           {linkMessage && <p className="tg-note" role="alert">{linkMessage}</p>}
           <button className="tg-primary" type="submit" disabled={linkBusy || registerBusy}>{registerMode ? (registerBusy ? "Creating account…" : "Create account") : (linkBusy ? "Verifying and connecting…" : workspaceOptions.length ? "Connect selected workspace" : "Sign in and connect")}</button>
         </form>
+        <button className="tg-primary" type="button" disabled={linkBusy || registerBusy} onClick={() => linkTelegramAccount()}>Finish connecting signed-in account</button>
         <button className="tg-secondary" type="button" onClick={() => { setRegisterMode((current) => !current); setLinkMessage(""); }}>{registerMode ? "I already have an account — sign in" : "New to Outreach Agent? Create an account"}</button>
         <p className="tg-note">Your password is verified by Supabase and is never sent to the Telegram bot. New accounts must verify their email before connecting. Each new user receives a separate private workspace. No emails are sent by the bot.</p>
         <button className="tg-secondary" onClick={() => window.Telegram?.WebApp?.close()}>Close Mini App</button>
