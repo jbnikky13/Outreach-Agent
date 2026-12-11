@@ -83,7 +83,9 @@ export async function POST(request: Request) {
     }
     const user = authData.user;
     const userEmail = user.email;
-    if (!userEmail) return reject("Your Outreach Agent account must have a verified email address.", 401);
+    if (!userEmail || !user.email_confirmed_at) {
+      return reject("Verify your email address with your sign-in provider before connecting Telegram.", 401);
+    }
 
     const { data: memberships, error: membershipError } = await supabase
       .from("workspace_members")
