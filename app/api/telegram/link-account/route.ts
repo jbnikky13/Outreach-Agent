@@ -82,6 +82,8 @@ export async function POST(request: Request) {
       return reject("Your Outreach Agent sign-in is invalid or expired. Sign in again.", 401);
     }
     const user = authData.user;
+    const userEmail = user.email;
+    if (!userEmail) return reject("Your Outreach Agent account must have a verified email address.", 401);
 
     const { data: memberships, error: membershipError } = await supabase
       .from("workspace_members")
@@ -99,7 +101,7 @@ export async function POST(request: Request) {
     // sign-in has been verified and their Telegram Mini App identity is validated.
     // The service-role client is server-only; users never receive database credentials.
     if (!eligible.length) {
-      const workspaceName = user.email.split("@")[0].slice(0, 60) + "'s Workspace";
+      const workspaceName = userEmail.split("@")[0].slice(0, 60) + "'s Workspace";
       const { data: createdWorkspace, error: createWorkspaceError } = await supabase
         .from("workspaces")
         .insert({
