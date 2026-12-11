@@ -94,8 +94,42 @@ export async function POST(request: Request) {
     const eligible = (memberships ?? []).filter((row) =>
       ["owner", "admin", "member", "reviewer"].includes(row.role)
     );
+
+    // New self-serve users receive a private workspace after their email/password
+    // sign-in has been verified and their Telegram Mini App identity is validated.
+    // The service-role client is server-only; users never receive database credentials.
     if (!eligible.length) {
-      return reject("This email account is not a member of an Outreach Agent workspace. Ask your workspace administrator for an invitation.", 403);
+      const workspaceName = user.email.split("@")[0].slice(0, 60) + "'s Workspace";
+      const { data: createdWorkspace, error: createWorkspaceError } = await supabase
+        .from("workspaces")
+        .insert({
+          name: workspaceName,
+          created_by: user.id,
+          legacy_owner_id: user.id
+        })
+        .select("id")
+        .single();
+
+      if (createWorkspaceError || !createdWorkspace) {
+        console.error("Telegram self-service workspace creation failed", createWorkspaceError);
+        return reject("Your new workspace could not be created. Please try again shortly.", 503);
+      }
+
+      const { error: createMembershipError } = await supabase
+        .from("workspace_members")
+        .insert({
+          workspace_id: createdWorkspace.id,
+          user_id: user.id,
+          role: "owner"
+        });
+
+      if (createMembershipError) {
+        await supabase.from("workspaces").delete().eq("id", createdWorkspace.id);
+        console.error("Telegram self-service workspace membership creation failed", createMembershipError);
+        return reject("Your new workspace could not be initialized. Please try again shortly.", 503);
+      }
+
+      eligible.push({ workspace_id: createdWorkspace.id, role: "owner" });
     }
 
     let membership = eligible[0];
