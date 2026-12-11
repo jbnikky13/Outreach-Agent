@@ -11,9 +11,15 @@ export async function POST(request: Request) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
   const base = process.env.APP_BASE_URL?.replace(/\/$/, "");
+  const missing = [
+    !setupKey && "TELEGRAM_WEBHOOK_SETUP_KEY",
+    !token && "TELEGRAM_BOT_TOKEN",
+    !secret && "TELEGRAM_WEBHOOK_SECRET",
+    !base && "APP_BASE_URL"
+  ].filter(Boolean);
 
-  if (!setupKey || !token || !secret || !base) {
-    return Response.json({ ok: false, reason: "staging_configuration_incomplete" }, { status: 503 });
+  if (missing.length) {
+    return Response.json({ ok: false, reason: "staging_configuration_incomplete", missing }, { status: 503 });
   }
 
   const auth = request.headers.get("authorization") || "";
