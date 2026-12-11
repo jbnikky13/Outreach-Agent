@@ -51,6 +51,8 @@ export default function TelegramMiniApp() {
   const [linkEmail, setLinkEmail] = useState("");
   const [linkPassword, setLinkPassword] = useState("");
   const [linkBusy, setLinkBusy] = useState(false);
+  const [registerBusy, setRegisterBusy] = useState(false);
+  const [registerMode, setRegisterMode] = useState(false);
   const [linkMessage, setLinkMessage] = useState("");
   const [workspaceOptions, setWorkspaceOptions] = useState<Array<{ id: string; name: string; role: string }>>([]);
   const [selectedWorkspace, setSelectedWorkspace] = useState("");
@@ -120,6 +122,36 @@ export default function TelegramMiniApp() {
   const visibleProspects = prospects.filter((prospect) => prospect.campaign_id === selectedCampaign);
   const research = dashboard?.research ?? [];
   const selectedMailbox = mailboxes.find((mailbox) => mailbox.selected && mailbox.active);
+
+  async function registerAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setRegisterBusy(true); setError(""); setLinkMessage("");
+    try {
+      const telegram = window.Telegram?.WebApp;
+      if (!telegram?.initData) throw new Error("Open this screen from the Outreach Agent bot in Telegram.");
+
+      const supabase = getSupabaseBrowserClient();
+      const { data, error: signUpError } = await supabase.auth.signUp({
+        email: linkEmail.trim(),
+        password: linkPassword,
+        options: {
+          emailRedirectTo: new URL("/mini-app", window.location.origin).toString()
+        }
+      });
+      if (signUpError) throw new Error(signUpError.message);
+
+      setRegisterMode(false);
+      if (data.session?.access_token) {
+        setLinkMessage("Account created. Tap Verify and connect to finish setting up your private workspace.");
+      } else {
+        setLinkMessage("Registration started. Check your inbox (including spam) and verify your email. Then reopen this Mini App from the bot and sign in here to create your private workspace.");
+      }
+    } catch (cause) {
+      setLinkMessage(cause instanceof Error ? cause.message : "Registration could not be completed.");
+    } finally {
+      setRegisterBusy(false);
+    }
+  }
 
   async function linkTelegramAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -315,15 +347,16 @@ export default function TelegramMiniApp() {
         <div className="tg-mark">OA</div>
         <p className="tg-eyebrow">SECURE TELEGRAM SETUP</p>
         <h1>Connect your Outreach Agent account</h1>
-        <p>Sign in with the email and password for your existing, invited Outreach Agent account. We’ll link this Telegram identity to a workspace you already belong to.</p>
-        <form className="tg-form" onSubmit={linkTelegramAccount}>
+        <p>{registerMode ? "Create a new Outreach Agent account with any valid email address, including Outlook or Gmail. No invitation or personal Supabase access is required." : "Sign in to an existing Outreach Agent account, or create a new one. New users automatically receive their own private workspace."}</p>
+        <form className="tg-form" onSubmit={registerMode ? registerAccount : linkTelegramAccount}>
           <label>Email address<input type="email" autoComplete="username" required value={linkEmail} onChange={(event) => setLinkEmail(event.target.value)} placeholder="you@example.com" /></label>
-          <label>Password<input type="password" autoComplete="current-password" required minLength={8} value={linkPassword} onChange={(event) => setLinkPassword(event.target.value)} placeholder="Your account password" /></label>
+          <label>Password<input type="password" autoComplete={registerMode ? "new-password" : "current-password"} required minLength={8} value={linkPassword} onChange={(event) => setLinkPassword(event.target.value)} placeholder={registerMode ? "Create a password (8+ characters)" : "Your account password"} /></label>
           {workspaceOptions.length > 0 && <label>Workspace<select required value={selectedWorkspace} onChange={(event) => setSelectedWorkspace(event.target.value)}>{workspaceOptions.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name} · {workspace.role}</option>)}</select></label>}
           {linkMessage && <p className="tg-note" role="alert">{linkMessage}</p>}
-          <button className="tg-primary" type="submit" disabled={linkBusy}>{linkBusy ? "Verifying and connecting…" : workspaceOptions.length ? "Connect selected workspace" : "Verify and connect"}</button>
+          <button className="tg-primary" type="submit" disabled={linkBusy || registerBusy}>{registerMode ? (registerBusy ? "Creating account…" : "Create account") : (linkBusy ? "Verifying and connecting…" : workspaceOptions.length ? "Connect selected workspace" : "Sign in and connect")}</button>
         </form>
-        <p className="tg-note">Only existing workspace members can connect. Your password is verified by Supabase; it is not sent to the Telegram bot. No emails or website forms are sent or submitted during setup.</p>
+        <button className="tg-secondary" type="button" onClick={() => { setRegisterMode((current) => !current); setLinkMessage(""); }}>{registerMode ? "I already have an account — sign in" : "New to Outreach Agent? Create an account"}</button>
+        <p className="tg-note">Your password is verified by Supabase and is never sent to the Telegram bot. New accounts must verify their email before connecting. Each new user receives a separate private workspace. No emails are sent by the bot.</p>
         <button className="tg-secondary" onClick={() => window.Telegram?.WebApp?.close()}>Close Mini App</button>
       </section>
     </main>
