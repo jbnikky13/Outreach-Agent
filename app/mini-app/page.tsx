@@ -160,9 +160,12 @@ export default function TelegramMiniApp() {
 
       setRegisterMode(false);
       if (data.session?.access_token) {
-        setLinkMessage("Account created. Tap Verify and connect to finish setting up your private workspace.");
+        // With Supabase Confirm Email disabled on staging, signUp returns a
+        // session immediately. Reuse that authenticated session to link the
+        // signed Telegram identity and create the user's private workspace.
+        await linkTelegramAccount();
       } else {
-        setLinkMessage("Registration started. Check your inbox (including spam) and verify your email. Then reopen this Mini App from the bot and sign in here to create your private workspace.");
+        setLinkMessage("Your account was created, but this environment still requires email confirmation. Check your inbox, verify the address, then reopen this Mini App and sign in to connect Telegram.");
       }
     } catch (cause) {
       setLinkMessage(cause instanceof Error ? cause.message : "Registration could not be completed.");
