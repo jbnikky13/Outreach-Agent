@@ -31,6 +31,7 @@ export async function notifyApplicationReview(input: {
   const keyboard = {
     inline_keyboard: [
       [{ text: "Review / edit draft", web_app: { url: reviewUrl } }],
+      [{ text: "Request edits", callback_data: "pba:e:" + input.applicationId + ":" + hashPrefix }],
       [
         { text: "Approve this version", callback_data: "pba:a:" + input.applicationId + ":" + hashPrefix },
         { text: "Reject", callback_data: "pba:r:" + input.applicationId + ":" + hashPrefix }
