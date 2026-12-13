@@ -14,14 +14,27 @@ function cleanList(value: unknown, maxItems = 40): string[] {
   return value.slice(0, maxItems).map((item) => cleanText(item, 160)).filter(Boolean);
 }
 
-function cleanEntries(value: unknown, maxItems: number): Record<string, string>[] {
+function cleanEntries(value: unknown, maxItems: number): Record<string, string | string[]>[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, maxItems).map((entry) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) return {};
     const source = entry as Record<string, unknown>;
-    return Object.fromEntries(Object.entries(source).slice(0, 12).map(([key, item]) => [
-      key.slice(0, 40), cleanText(item, 1000)
-    ]).filter(([, item]) => item));
+    const cleaned: Record<string, string | string[]> = {};
+    for (const [rawKey, item] of Object.entries(source).slice(0, 12)) {
+      const key = rawKey.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
+      if (!key) continue;
+      if (typeof item === "string") {
+        const value = item.trim().slice(0, 1000);
+        if (value) cleaned[key] = value;
+      } else if (Array.isArray(item)) {
+        const values = item.slice(0, 10)
+          .filter((part): part is string => typeof part === "string")
+          .map((part) => part.trim().slice(0, 500))
+          .filter(Boolean);
+        if (values.length) cleaned[key] = values;
+      }
+    }
+    return cleaned;
   }).filter((entry) => Object.keys(entry).length > 0);
 }
 
