@@ -28,8 +28,8 @@ create table public.candidate_profiles (
   constraint candidate_phone_length check (char_length(phone) <= 80),
   constraint candidate_location_length check (char_length(location) <= 200),
   constraint candidate_summary_length check (char_length(professional_summary) <= 5000),
-  constraint candidate_work_history_array check (jsonb_typeof(work_history) = 'array' and jsonb_array_length(work_history) <= 30),
-  constraint candidate_education_array check (jsonb_typeof(education) = 'array' and jsonb_array_length(education) <= 20),
+  constraint candidate_work_history_array check (case when jsonb_typeof(work_history) = 'array' then jsonb_array_length(work_history) <= 30 else false end),
+  constraint candidate_education_array check (case when jsonb_typeof(education) = 'array' then jsonb_array_length(education) <= 20 else false end),
   constraint candidate_work_auth_length check (char_length(work_authorization) <= 500)
 );
 create index candidate_profiles_workspace_idx on public.candidate_profiles(workspace_id);
