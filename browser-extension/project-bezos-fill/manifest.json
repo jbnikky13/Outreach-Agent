@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Project Bezos Form Fill Assistant",
+  "version": "1.0.0",
+  "description": "Fills supported job application fields from an explicitly approved Project Bezos draft. Never submits forms.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["https://*/*"],
+  "action": { "default_popup": "popup.html", "default_title": "Fill approved application fields" }
+}
