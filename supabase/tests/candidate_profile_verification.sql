@@ -7,18 +7,18 @@ declare
   missing_columns text;
   rls_enabled boolean;
 begin
-  foreach candidate_candidate_table_name in array array['candidate_profiles','job_preferences'] loop
-    if to_regclass('public.' || candidate_candidate_table_name) is null then
+  foreach candidate_table_name in array array['candidate_profiles','job_preferences'] loop
+    if to_regclass('public.' || candidate_table_name) is null then
       raise exception 'FAIL: required table public.% is missing', candidate_table_name;
     end if;
     select c.relrowsecurity into rls_enabled
-      from pg_class c where c.oid = to_regclass('public.' || candidate_table_name);
+      from pg_class c where c.oid = to_regclass('public.' || candidate_candidate_table_name);
     if not coalesce(rls_enabled,false) then
-      raise exception 'FAIL: RLS is not enabled on public.%', candidate_candidate_table_name;
+      raise exception 'FAIL: RLS is not enabled on public.%', candidate_table_name;
     end if;
     if not exists (
       select 1 from pg_policies p
-      where p.schemaname='public' and p.tablename=candidate_candidate_table_name
+      where p.schemaname='public' and p.tablename=candidate_table_name
         and p.roles @> array['authenticated']::name[]
         and (p.qual ilike '%has_workspace_role%' or p.with_check ilike '%has_workspace_role%')
     ) then
