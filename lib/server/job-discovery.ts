@@ -145,6 +145,18 @@ export function scoreJob(job: NormalizedJob, candidate: any, preferences: any): 
   if (typeHits.length) { score += 5; reasons.push("Employment type match: " + typeHits.slice(0, 2).join(", ")); }
   else if (types.length && job.employmentType) reasons.push("Employment type needs review.");
 
+  const modes = Array.isArray(preferences?.work_modes) ? preferences.work_modes : [];
+  if (modes.length) {
+    const remotePreferred = overlap(modes, "remote");
+    const hybridPreferred = overlap(modes, "hybrid");
+    const onsitePreferred = overlap(modes, "onsite on site office");
+    if (job.remote && remotePreferred.length) { score += 5; reasons.push("Remote work mode matches your preference."); }
+    else if (!job.remote && onsitePreferred.length) { score += 5; reasons.push("On-site work mode matches your preference."); }
+    else if (!job.remote && hybridPreferred.length) { reasons.push("Hybrid eligibility needs manual verification."); }
+  }
+  if (preferences?.salary_min !== null && preferences?.salary_min !== undefined) {
+    reasons.push("Salary floor " + preferences.salary_min + " " + (preferences.salary_currency || "") + " is a preference; listing pay is not reliably comparable, so verify compensation.");
+  }
   if (preferences?.sponsorship_required === true) {
     reasons.push("Visa sponsorship is not assumed; verify the employer's policy.");
   }
