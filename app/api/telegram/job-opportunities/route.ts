@@ -53,16 +53,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Add at least one target job title to your job preferences first." }, { status: 409 });
     }
 
-    const results = await Promise.allSettled([
-      providerPayload(supabase, "remotive", "https://remotive.com/api/remote-jobs?limit=500"),
-      providerPayload(supabase, "arbeitnow", "https://www.arbeitnow.com/api/job-board-api?page=1")
-    ]);
-    const jobs = [
-      ...(results[0].status === "fulfilled" ? normalizeRemotive(results[0].value.payload) : []),
-      ...(results[1].status === "fulfilled" ? normalizeArbeitnow(results[1].value.payload) : [])
+    const preferred = Array.isArray(preferences.preferred_sources)
+      ? preferences.preferred_sources.map((value: string) => value.toLowerCase()) : [];
+    const useRemotive = !preferred.length || preferred.some((value: string) => value.includes("remotive"));
+    const useArbeitnow = !preferred.length || preferred.some((value: string) => value.includes("arbeitnow"));
+    const providerSpecs = [
+      ...(useRemotive ? [{ key: "remotive", url: "https://remotive.com/api/remote-jobs?limit=500", name: "Remotive", normalize: normalizeRemotive }] : []),
+      ...(useArbeitnow ? [{ key: "arbeitnow", url: "https://www.arbeitnow.com/api/job-board-api?page=1", name: "Arbeitnow", normalize: normalizeArbeitnow }] : [])
     ];
-    const sourceErrors = results.flatMap((result, index) => result.status === "rejected"
-      ? [(index === 0 ? "Remotive" : "Arbeitnow") + ": " + (result.reason instanceof Error ? result.reason.message : "temporarily unavailable")]
+    if (!providerSpecs.length) return NextResponse.json({ error: "Your preferred job sources do not match an enabled free source. Add Remotive or Arbeitnow, or clear the preferred-sources field." }, { status: 409 });
+    const results = await Promise.all(providerSpecs.map(spec => providerPayload(supabase, spec.key, spec.url).then(value => ({ status: "fulfilled" as const, value, spec })).catch(reason => ({ status: "rejected" as const, reason, spec }))));
+    const jobs = results.flatMap(result => result.status === "fulfilled" ? result.spec.normalize(result.value.payload) : []);
+    const sourceErrors = results.flatMap(result => result.status === "rejected"
+      ? [result.spec.name + ": " + (result.reason instanceof Error ? result.reason.message : "temporarily unavailable")]
       : []);
     if (!jobs.length) {
       return NextResponse.json({ error: "No job feeds are available right now.", sourceErrors }, { status: 503 });
