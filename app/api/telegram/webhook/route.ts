@@ -124,6 +124,12 @@ export async function POST(request: Request) {
         await answer("Your Telegram account is not linked to this workspace.");
         return NextResponse.json({ ok: true });
       }
+      const { data: callbackMembership } = await callbackSupabase.from("workspace_members")
+        .select("role").eq("workspace_id", linked.workspace_id).eq("user_id", linked.user_id).maybeSingle();
+      if (!callbackMembership || !["owner", "admin", "member"].includes(callbackMembership.role)) {
+        await answer("Your current workspace role cannot approve or change applications.");
+        return NextResponse.json({ ok: true });
+      }
       const { data: application } = await callbackSupabase.from("job_applications")
         .select("id,status,current_version,workspace_id,opportunity_id")
         .eq("id", applicationId).eq("workspace_id", linked.workspace_id).maybeSingle();
