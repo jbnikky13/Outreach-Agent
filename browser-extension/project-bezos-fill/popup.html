@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Project Bezos Form Fill</title>
+  <style>
+    body{font:14px system-ui,sans-serif;width:320px;padding:14px;color:#17202a}
+    label{display:block;font-weight:600;margin:10px 0 5px}
+    input{box-sizing:border-box;width:100%;padding:9px;border:1px solid #aab4bf;border-radius:7px}
+    button{width:100%;padding:10px;margin-top:12px;border:0;border-radius:7px;background:#152d46;color:white;font-weight:700}
+    p{line-height:1.45;color:#4a5560}.small{font-size:12px}.status{white-space:pre-wrap;margin-top:10px}
+  </style>
+</head>
+<body>
+  <strong>Project Bezos · Approved form fill</strong>
+  <p class="small">Open the target application form first. Paste the one-time token generated for the approved draft. This helper fills supported fields only and never submits.</p>
+  <label for="appBase">Project Bezos app URL</label>
+  <input id="appBase" type="url" placeholder="https://your-project.vercel.app">
+  <label for="token">Application ID + one-time token</label>
+  <input id="token" type="password" autocomplete="off" placeholder="application-id.token">
+  <button id="fill">Fill supported fields on this tab</button>
+  <p id="status" class="status" role="status"></p>
+  <script src="popup.js"></script>
+</body>
+</html>
