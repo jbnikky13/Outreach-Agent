@@ -98,7 +98,7 @@ export async function POST(request: Request, context: Context) {
           .eq("id", application.candidate_profile_id).eq("workspace_id", session.workspace_id).maybeSingle()
       ]);
       if (!version || !candidate || version.version_no !== application.current_version ||
-        version.content_hash !== application.approved_version_hash || version.content_hash !== session.version_id && false) {
+        version.content_hash !== application.approved_version_hash) {
         return NextResponse.json({ error: "Approved application details could not be verified." }, { status: 409 });
       }
       const { data: consumed } = await supabase.from("application_form_sessions").update({ consumed_at: now })
