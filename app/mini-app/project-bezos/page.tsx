@@ -43,6 +43,7 @@ export default function ProjectBezosPage() {
   const [candidateForm, setCandidateForm] = useState<CandidateForm>(emptyCandidate);
   const [preferencesForm, setPreferencesForm] = useState<PreferencesForm>(emptyPreferences);
   const [candidateExists, setCandidateExists] = useState(false);
+  const [candidateLoadError, setCandidateLoadError] = useState("");
   const [profileForm, setProfileForm] = useState(emptyProfile);
   const [editingId, setEditingId] = useState("");
   const [batchForm, setBatchForm] = useState(emptyBatch);
@@ -57,10 +58,18 @@ export default function ProjectBezosPage() {
       fetch("/api/telegram/geo-batches", { credentials: "same-origin", cache: "no-store" }),
       fetch("/api/telegram/candidate-profile", { credentials: "same-origin", cache: "no-store" })
     ]);
-    const [pj, bj, cj] = await Promise.all([p.json(), b.json(), c.json()]);
-    if (!p.ok || !b.ok || !c.ok) throw new Error(pj.error || bj.error || cj.error || "Could not load PROJECT BEZOS.");
+    const [pj, bj] = await Promise.all([p.json(), b.json()]);
+    if (!p.ok || !b.ok) throw new Error(pj.error || bj.error || "Could not load PROJECT BEZOS.");
     setProfiles(pj.profiles ?? []); setBatches(bj.batches ?? []);
-    if (cj.candidate) {
+    let cj: any = {};
+    try {
+      cj = await c.json();
+      if (!c.ok) throw new Error(cj.error || "Candidate profile tables are not ready.");
+      setCandidateLoadError("");
+    } catch (candidateError) {
+      setCandidateLoadError(candidateError instanceof Error ? candidateError.message : "Candidate profile is temporarily unavailable.");
+    }
+    if (c.ok && cj.candidate) {
       setCandidateExists(true);
       setCandidateForm({
         fullName: cj.candidate.full_name ?? "", professionalTitle: cj.candidate.professional_title ?? "",
@@ -73,7 +82,7 @@ export default function ProjectBezosPage() {
         githubUrl: cj.candidate.github_url ?? "", workAuthorization: cj.candidate.work_authorization ?? ""
       });
     }
-    if (cj.preferences) {
+    if (c.ok && cj.preferences) {
       const pref = cj.preferences;
       setPreferencesForm({
         targetTitles: (pref.target_titles ?? []).join("\\n"), industries: (pref.industries ?? []).join("\\n"),
@@ -249,7 +258,7 @@ export default function ProjectBezosPage() {
           <label>Exclude keywords (one per line)<textarea rows={2} value={preferencesForm.excludeKeywords} onChange={(e) => setPreferencesForm({ ...preferencesForm, excludeKeywords: e.target.value })} /></label>
           <label>Preferred job sources (one per line)<textarea rows={2} value={preferencesForm.preferredSources} onChange={(e) => setPreferencesForm({ ...preferencesForm, preferredSources: e.target.value })} /></label>
           <label>Additional preferences / constraints<textarea rows={3} maxLength={3000} value={preferencesForm.notes} onChange={(e) => setPreferencesForm({ ...preferencesForm, notes: e.target.value })} /></label>
-          <button className="tg-primary" disabled={!!busy}>{busy === "candidate" ? "Saving…" : "Save candidate profile & preferences"}</button>
+          <button className="tg-primary" disabled={!!busy || !!candidateLoadError}>{busy === "candidate" ? "Saving…" : "Save candidate profile & preferences"}</button>
         </form>
       </section>
 
