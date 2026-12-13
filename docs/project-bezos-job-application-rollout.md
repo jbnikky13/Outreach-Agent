@@ -84,6 +84,18 @@ Do not imply that a static HTML preview is a working browser form fill. Current 
 - Candidate facts remain user-entered; no real applications, form submissions, email sends, or inbox sync are enabled.
 - Remaining validation: CI for the latest code revision and authenticated Mini App end-to-end checks against staging.
 
+## Job application workflow implementation (staging branch)
+- Added `job_opportunities`, `job_applications`, `application_versions`, `application_form_sessions`, and a service-role-only shared `job_source_cache`.
+- Added free Remotive and Arbeitnow feed adapters, provider-host URL validation, source attribution, six-hour caching, deduplication, provider snapshot expiry, and transparent preference scoring. Salary and sponsorship are surfaced as manual verification items rather than guessed eligibility.
+- Added manual employer-site verification: the user opens the source listing, checks the employer's official vacancy page, and records the official URL. Provider feed presence alone is not treated as employer verification.
+- Added AI-generated cover letters, email drafts, form-answer suggestions, factual-basis notes, and missing-information flags. The prompt treats vacancy content as untrusted and prohibits invented candidate facts.
+- Added immutable application versions, SHA-256 content hashes, exact-version approval, edit/reject actions, audit records, and Telegram review callbacks (review/edit, request edits, approve, reject). Old Telegram callbacks cannot approve a newer version.
+- Added an optional Chrome/Edge Manifest V3 helper under `browser-extension/project-bezos-fill`. It redeems a single-use 15-minute token for the approved version, verifies the current tab's employer origin, fills only supported visible fields, and never clicks Submit.
+- Unsupported, sensitive, legal, CAPTCHA/MFA, file-upload, and uncertain fields remain manual. No file upload or automatic submission path exists.
+- Added unit tests for feed normalization, URL filtering, match scoring, exclusion rules, and deduplication.
+- Added staging SQL verification and a follow-up RLS/index tuning migration. Staging verification shows 8 workflow policies, RLS enabled, browser roles denied access to provider cache, and all new application/job tables empty.
+- CI for the workflow implementation passed typecheck, tests, and production build on the then-current revision. Re-run CI after any subsequent edits before considering the PR ready.
+
 ## Existing code baseline and gaps observed
 - Existing `app/mini-app/project-bezos/page.tsx` loads `/api/mailboxes` during initial page load and includes mailbox suggestion/address lookup controls. This makes an otherwise optional connection a page-load dependency and must be removed from the core profile flow.
 - `contact_profiles` already stores a manually entered `sender_email`; the API validates it without requiring a mailbox. This is a good base.
