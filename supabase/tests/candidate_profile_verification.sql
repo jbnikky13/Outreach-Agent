@@ -12,7 +12,7 @@ begin
       raise exception 'FAIL: required table public.% is missing', candidate_table_name;
     end if;
     select c.relrowsecurity into rls_enabled
-      from pg_class c where c.oid = to_regclass('public.' || candidate_candidate_table_name);
+      from pg_class c where c.oid = to_regclass('public.' || candidate_table_name);
     if not coalesce(rls_enabled,false) then
       raise exception 'FAIL: RLS is not enabled on public.%', candidate_table_name;
     end if;
