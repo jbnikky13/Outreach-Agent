@@ -29,6 +29,7 @@ export default function ProjectBezosApplicationsPage() {
   const [formUrl, setFormUrl] = useState("");
   const [formToken, setFormToken] = useState("");
   const [formExpires, setFormExpires] = useState("");
+  const [officialUrls, setOfficialUrls] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -78,6 +79,23 @@ export default function ProjectBezosApplicationsPage() {
       await load();
       setNotice("Fetched " + data.count + " listings · " + data.matched + " strong matches · " + data.review + " for manual review." + (data.sourceErrors?.length ? " Some sources were unavailable: " + data.sourceErrors.join("; ") : ""));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Job discovery failed."); }
+    finally { setBusy(""); }
+  }
+
+  async function confirmEmployer(job: Opportunity) {
+    const officialUrl = officialUrls[job.id]?.trim();
+    if (!officialUrl) { setError("Paste the employer's official vacancy or application URL after checking it."); return; }
+    if (!window.confirm("Have you opened and confirmed this exact vacancy on the employer's official website?")) return;
+    setBusy("verify:" + job.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/job-opportunities/" + job.id, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "confirm_employer", officialUrl })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not record employer verification.");
+      await load(); setNotice("Employer vacancy verification recorded against the URL you supplied.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Verification failed."); }
     finally { setBusy(""); }
   }
 
@@ -195,6 +213,10 @@ export default function ProjectBezosApplicationsPage() {
             <span>Match {job.match_score}/100 · {job.match_status} · {job.verification_status} · {job.source_name}</span>
             <span>{(job.match_reasons || []).join(" · ")}</span>
             <a href={job.source_url} target="_blank" rel="noreferrer">Open original listing / verify vacancy</a>
+            {job.verification_status === "employer_verified" ? <span>Employer page checked and confirmed</span> : <>
+              <label>Employer's official vacancy / application URL<input type="url" value={officialUrls[job.id] ?? ""} onChange={event => setOfficialUrls(previous => ({ ...previous, [job.id]: event.target.value }))} placeholder="Paste official company careers URL after checking it" /></label>
+              <button type="button" className="tg-small-action" disabled={!!busy} onClick={() => confirmEmployer(job)}>{busy === "verify:" + job.id ? "Saving…" : "I verified this on employer site"}</button>
+            </>}
           </div>
           <div className="tg-actions">
             <button className="tg-small-action" disabled={!!busy || job.match_status === "excluded"} onClick={() => generateDraft(job)}>{busy === job.id ? "Drafting…" : "Prepare application draft"}</button>
