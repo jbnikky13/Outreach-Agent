@@ -162,7 +162,7 @@ export default function ProjectBezosApplicationsPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not prepare browser form filling.");
-      setFormToken(data.token); setFormExpires(data.expiresAt);
+      setFormToken(data.applicationId + "." + data.token); setFormExpires(data.expiresAt);
       setNotice("One-time form-fill token created. It can be redeemed once within 15 minutes and cannot submit the form.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not prepare form filling."); }
     finally { setBusy(""); }
