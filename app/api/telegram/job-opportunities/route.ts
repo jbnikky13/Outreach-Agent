@@ -63,10 +63,18 @@ export async function POST(request: Request) {
     ];
     if (!providerSpecs.length) return NextResponse.json({ error: "Your preferred job sources do not match an enabled free source. Add Remotive or Arbeitnow, or clear the preferred-sources field." }, { status: 409 });
     const results = await Promise.all(providerSpecs.map(spec => providerPayload(supabase, spec.key, spec.url).then(value => ({ status: "fulfilled" as const, value, spec })).catch(reason => ({ status: "rejected" as const, reason, spec }))));
-    const jobs = results.flatMap(result => result.status === "fulfilled" ? result.spec.normalize(result.value.payload) : []);
-    const sourceErrors = results.flatMap(result => result.status === "rejected"
-      ? [result.spec.name + ": " + (result.reason instanceof Error ? result.reason.message : "temporarily unavailable")]
-      : []);
+    const normalizedBySource = results.map(result => ({
+      result,
+      jobs: result.status === "fulfilled" ? result.spec.normalize(result.value.payload) : []
+    }));
+    const jobs = normalizedBySource.flatMap(item => item.jobs);
+    const sourceErrors = normalizedBySource.flatMap(item =>
+      item.result.status === "rejected"
+        ? [item.result.spec.name + ": " + (item.result.reason instanceof Error ? item.result.reason.message : "temporarily unavailable")]
+        : item.jobs.length === 0
+          ? [item.result.spec.name + ": no parseable active listings returned; existing records were left unchanged"]
+          : []
+    );
     if (!jobs.length) {
       return NextResponse.json({ error: "No job feeds are available right now.", sourceErrors }, { status: 503 });
     }
@@ -85,6 +93,13 @@ export async function POST(request: Request) {
         updated_at: new Date().toISOString()
       };
     });
+    // Expire listings omitted from a successfully parsed provider snapshot before reactivating current rows.
+    for (const item of normalizedBySource) {
+      if (item.result.status !== "fulfilled" || item.jobs.length === 0) continue;
+      await supabase.from("job_opportunities").update({
+        provider_active: false, verification_status: "expired", updated_at: new Date().toISOString()
+      }).eq("workspace_id", workspaceId).eq("source_key", item.result.spec.key);
+    }
     const { data: saved, error } = await supabase.from("job_opportunities")
       .upsert(rows, { onConflict: "workspace_id,dedupe_key" })
       .select("id,source_name,title,company_name,match_score,match_status,verification_status");
