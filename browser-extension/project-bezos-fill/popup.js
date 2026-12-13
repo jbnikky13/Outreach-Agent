@@ -52,7 +52,6 @@ function fillApprovedFields(payload) {
   const draft = payload.draft || {};
   const fields = {
     full_name: candidate.full_name,
-    name: candidate.full_name,
     email: candidate.email,
     phone: candidate.phone,
     location: candidate.location,
