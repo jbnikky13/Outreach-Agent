@@ -51,7 +51,7 @@ begin
   end if;
   if not exists (
     select 1 from information_schema.columns
-    where table_schema='public' and table_name='contact_profiles' and column_name='sender_email'
+    where information_schema.columns.table_schema='public' and information_schema.columns.table_name='contact_profiles' and information_schema.columns.column_name='sender_email'
   ) then
     raise exception 'Existing contact_profiles sender_email column is missing.';
   end if;
