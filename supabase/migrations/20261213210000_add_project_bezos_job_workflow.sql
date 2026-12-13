@@ -132,3 +132,53 @@ create table public.job_source_cache (
 alter table public.job_source_cache enable row level security;
 revoke all on public.job_source_cache from anon, authenticated;
 grant all on public.job_source_cache to service_role;
+
+-- Atomic exact-version approval: a stale Telegram button cannot approve a newer draft.
+create or replace function public.approve_job_application_version(
+  p_application_id uuid,
+  p_version_id uuid,
+  p_content_hash text,
+  p_actor_id uuid
+) returns boolean
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_app public.job_applications%rowtype;
+  v_version public.application_versions%rowtype;
+begin
+  select * into v_app
+  from public.job_applications
+  where id = p_application_id
+  for update;
+  if not found or v_app.status not in ('needs_review','changes_requested') then
+    return false;
+  end if;
+
+  select * into v_version
+  from public.application_versions
+  where id = p_version_id
+    and application_id = p_application_id
+    and workspace_id = v_app.workspace_id
+  for update;
+  if not found
+    or v_version.version_no <> v_app.current_version
+    or v_version.content_hash <> p_content_hash
+    or v_version.status not in ('needs_review','draft') then
+    return false;
+  end if;
+
+  update public.application_versions
+  set status = 'approved', approved_by = p_actor_id, approved_at = now()
+  where id = p_version_id;
+
+  update public.job_applications
+  set status = 'approved', approved_version_id = p_version_id,
+      approved_version_hash = p_content_hash, updated_at = now()
+  where id = p_application_id;
+  return true;
+end;
+$$;
+revoke all on function public.approve_job_application_version(uuid,uuid,text,uuid) from public, anon, authenticated;
+grant execute on function public.approve_job_application_version(uuid,uuid,text,uuid) to service_role;
