@@ -94,7 +94,7 @@ export async function POST(request: Request, context: Context) {
       const [{ data: version }, { data: candidate }] = await Promise.all([
         supabase.from("application_versions").select("id,version_no,content,content_hash")
           .eq("id", session.version_id).eq("application_id", id).eq("workspace_id", session.workspace_id).maybeSingle(),
-        supabase.from("candidate_profiles").select("full_name,email,phone,location,professional_title,professional_summary,skills,certifications,portfolio_url,linkedin_url,github_url")
+        supabase.from("candidate_profiles").select("full_name,email,phone,location,professional_title,professional_summary,skills,certifications,education,work_history,portfolio_url,linkedin_url,github_url")
           .eq("id", application.candidate_profile_id).eq("workspace_id", session.workspace_id).maybeSingle()
       ]);
       if (!version || !candidate || version.version_no !== application.current_version ||
