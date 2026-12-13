@@ -75,6 +75,15 @@ Do not imply that a static HTML preview is a working browser form fill. Current 
 - CI: typecheck, tests, production build.
 - Staging E2E uses test fixtures and non-submitting forms only. Real submissions remain disabled until separately approved.
 
+## Completed candidate-profile foundation (staging only)
+- Added `candidate_profiles` and `job_preferences` as workspace-scoped tables with RLS and contributor-only write policies.
+- Kept `contact_profiles` separate and unchanged.
+- Applied the additive migration to the Outreach Agent Staging Supabase project only.
+- Read-only staging verification passed: both new tables exist, RLS is enabled, each has four workspace-scoped policies, and the original contact-profile table still has its 13 columns and RLS.
+- The candidate profile API uses the existing server-side workspace membership gate. Candidate-load failures are isolated from contact-profile and geographic-batch loading.
+- Candidate facts remain user-entered; no real applications, form submissions, email sends, or inbox sync are enabled.
+- Remaining validation: CI for the latest code revision and authenticated Mini App end-to-end checks against staging.
+
 ## Existing code baseline and gaps observed
 - Existing `app/mini-app/project-bezos/page.tsx` loads `/api/mailboxes` during initial page load and includes mailbox suggestion/address lookup controls. This makes an otherwise optional connection a page-load dependency and must be removed from the core profile flow.
 - `contact_profiles` already stores a manually entered `sender_email`; the API validates it without requiring a mailbox. This is a good base.
