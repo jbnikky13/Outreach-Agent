@@ -42,10 +42,19 @@ export async function POST(request: Request, context: Context) {
       const targetUrl = safeTarget(body.targetUrl);
       if (!targetUrl) return NextResponse.json({ error: "Enter a public HTTPS application-form URL. Local/private addresses are not supported." }, { status: 400 });
       const { data: application } = await supabase.from("job_applications")
-        .select("id,status,current_version,approved_version_id,approved_version_hash,candidate_profile_id")
+        .select("id,status,current_version,approved_version_id,approved_version_hash,candidate_profile_id,opportunity_id")
         .eq("id", id).eq("workspace_id", workspaceId).maybeSingle();
       if (!application || application.status !== "approved" || !application.approved_version_id || !application.approved_version_hash) {
         return NextResponse.json({ error: "Approve the exact current application draft before preparing form filling." }, { status: 409 });
+      }
+      const { data: opportunity } = await supabase.from("job_opportunities")
+        .select("id,verification_status,application_url")
+        .eq("id", application.opportunity_id).eq("workspace_id", workspaceId).maybeSingle();
+      if (!opportunity || opportunity.verification_status !== "employer_verified" || !opportunity.application_url) {
+        return NextResponse.json({ error: "First open and confirm the vacancy on the employer's official careers page, then save that URL as employer-verified." }, { status: 409 });
+      }
+      if (new URL(targetUrl).origin !== new URL(opportunity.application_url).origin) {
+        return NextResponse.json({ error: "The form-fill destination must stay on the employer origin you verified." }, { status: 400 });
       }
       const { data: version } = await supabase.from("application_versions").select("id,version_no,content_hash")
         .eq("id", application.approved_version_id).eq("application_id", id).eq("workspace_id", workspaceId).maybeSingle();
