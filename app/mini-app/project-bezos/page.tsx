@@ -10,7 +10,6 @@ type Batch = {
   id: string; country_code: string; country_name: string; region: string; city: string | null;
   industry: string; sample_limit: number; status: string;
 };
-type Mailbox = { id: string; email: string; displayName: string | null; selected: boolean; active: boolean };
 
 const emptyProfile = { name: "", senderEmail: "", postalAddress: "", personnelName: "", inquiryMessage: "", isDefault: false };
 const emptyBatch = { countryCode: "US", countryName: "United States", region: "", city: "", industry: "", sampleLimit: 25, campaignId: "" };
@@ -19,7 +18,6 @@ const emptyManualCompany = { companyName: "", website: "", industry: "", headqua
 export default function ProjectBezosPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
-  const [mailboxes, setMailboxes] = useState<Mailbox[]>([]);
   const [profileForm, setProfileForm] = useState(emptyProfile);
   const [editingId, setEditingId] = useState("");
   const [batchForm, setBatchForm] = useState(emptyBatch);
@@ -29,42 +27,16 @@ export default function ProjectBezosPage() {
   const [notice, setNotice] = useState("");
 
   async function load() {
-    const [p, b, m] = await Promise.all([
+    const [p, b] = await Promise.all([
       fetch("/api/telegram/contact-profiles", { credentials: "same-origin", cache: "no-store" }),
-      fetch("/api/telegram/geo-batches", { credentials: "same-origin", cache: "no-store" }),
-      fetch("/api/mailboxes", { credentials: "same-origin", cache: "no-store" })
+      fetch("/api/telegram/geo-batches", { credentials: "same-origin", cache: "no-store" })
     ]);
-    const [pj, bj, mj] = await Promise.all([p.json(), b.json(), m.json()]);
-    if (!p.ok || !b.ok || !m.ok) throw new Error(pj.error || bj.error || mj.error || "Could not load PROJECT BEZOS.");
-    setProfiles(pj.profiles ?? []); setBatches(bj.batches ?? []); setMailboxes(mj.mailboxes ?? []);
+    const [pj, bj] = await Promise.all([p.json(), b.json()]);
+    if (!p.ok || !b.ok) throw new Error(pj.error || bj.error || "Could not load PROJECT BEZOS.");
+    setProfiles(pj.profiles ?? []); setBatches(bj.batches ?? []);
   }
 
   useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Could not load PROJECT BEZOS.")); }, []);
-
-  function useMailboxSuggestion() {
-    const mailbox = mailboxes.find((item) => item.selected && item.active);
-    if (!mailbox) { setError("Connect and select a mailbox first."); return; }
-    setProfileForm((current) => ({
-      ...current,
-      senderEmail: mailbox.email,
-      personnelName: current.personnelName || mailbox.displayName || "",
-      name: current.name || "Default sender profile"
-    }));
-    setNotice("Mailbox email and display name copied as editable suggestions. Physical address is not exposed by the current mailbox connection.");
-    setError("");
-  }
-
-  async function retrieveMailboxAddress() {
-    setBusy("address"); setError(""); setNotice("");
-    try {
-      const response = await fetch("/api/telegram/mailbox-address", { method: "POST", credentials: "same-origin" });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || "Could not retrieve mailbox address.");
-      if (payload.address) setProfileForm((current) => ({ ...current, postalAddress: payload.address }));
-      setNotice(payload.message || "Address lookup complete. Review the suggestion before saving.");
-    } catch (e) { setError(e instanceof Error ? e.message : "Address lookup failed."); }
-    finally { setBusy(""); }
-  }
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy("profile"); setError(""); setNotice("");
@@ -150,8 +122,8 @@ export default function ProjectBezosPage() {
       {(error || notice) && <section className={error ? "tg-message tg-message-error" : "tg-message"} role={error ? "alert" : "status"}>{error || notice}<button onClick={() => { setError(""); setNotice(""); }} aria-label="Dismiss">×</button></section>}
 
       <section className="tg-panel">
-        <div className="tg-panel-head"><h2>{editingId ? "Edit contact profile" : "Create contact profile"}</h2><div className="tg-actions"><button type="button" onClick={useMailboxSuggestion}>Use connected mailbox</button><button type="button" className="tg-small-action" disabled={!!busy} onClick={retrieveMailboxAddress}>{busy==="address"?"Looking up…":"Find mailbox address"}</button></div></div>
-        <p className="tg-note">Email and display name come from your selected mailbox. Address lookup checks only profile or signature data already authorized by the connection; if unavailable, enter the physical address yourself. Any found address is a suggestion to review.</p>
+        <div className="tg-panel-head"><h2>{editingId ? "Edit contact profile" : "Create contact profile"}</h2></div>
+        <p className="tg-note">Enter your contact details manually. A connected Outlook or Gmail mailbox is optional and is not required to create a profile, research businesses, or prepare application materials. The sender email is contact information only; this screen does not access your inbox or send email.</p>
         <form className="tg-form" onSubmit={saveProfile}>
           <label>Profile name<input required maxLength={100} value={profileForm.name} onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })} placeholder="Business development profile" /></label>
           <label>Sender email<input required type="email" maxLength={320} value={profileForm.senderEmail} onChange={(e) => setProfileForm({ ...profileForm, senderEmail: e.target.value })} placeholder="you@company.com" /></label>
