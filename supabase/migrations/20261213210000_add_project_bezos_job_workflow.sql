@@ -122,3 +122,13 @@ with check (private.has_workspace_role(workspace_id, array['owner','admin','memb
 grant select, insert, update, delete on public.job_opportunities, public.job_applications, public.application_versions, public.application_form_sessions to authenticated;
 grant all on public.job_opportunities, public.job_applications, public.application_versions, public.application_form_sessions to service_role;
 revoke all on public.job_opportunities, public.job_applications, public.application_versions, public.application_form_sessions from anon;
+
+-- Shared provider cache keeps the free Remotive feed to at most one fetch per six hours.
+create table public.job_source_cache (
+  provider_key text primary key,
+  payload jsonb not null,
+  fetched_at timestamptz not null default now()
+);
+alter table public.job_source_cache enable row level security;
+revoke all on public.job_source_cache from anon, authenticated;
+grant all on public.job_source_cache to service_role;
