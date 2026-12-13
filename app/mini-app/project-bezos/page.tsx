@@ -228,6 +228,7 @@ export default function ProjectBezosPage() {
 
       <section className="tg-panel">
         <h2>{candidateExists ? "Candidate profile & job preferences" : "Create candidate profile & job preferences"}</h2>
+        {candidateLoadError && <p className="tg-note" role="status">Candidate profile storage is unavailable: {candidateLoadError} Contact profiles and geographic batches remain available. Retry after the staging database issue is resolved.</p>}
         <p className="tg-note">This is your job-application identity, separate from the reusable business contact profile above. Only enter facts you can verify. These details are used to tailor job matches and draft applications; they do not authorize automatic submission.</p>
         <form className="tg-form" onSubmit={saveCandidate}>
           <h3>Candidate details</h3>
