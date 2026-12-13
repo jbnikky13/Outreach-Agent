@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceAccess } from "../../../../../../lib/server/workspace-auth";
-import { inspectContactPage, normalizeWebsite, searchBusinesses } from "../../../../../../lib/server/project-bezos";
+import { inspectContactPage, normalizeWebsite } from "../../../../../../lib/server/project-bezos";
+import { searchBusinessesWithFallback } from "../../../../../../lib/server/business-search";
 
 export const runtime = "nodejs";
 
@@ -16,7 +17,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   await supabase.from("geo_target_batches").update({status:"researching",updated_at:new Date().toISOString()}).eq("id",id).eq("workspace_id",workspaceId);
   try {
     const query=[batch.industry,batch.city,batch.region,batch.country_name,"companies official website"].filter(Boolean).join(" ");
-    const results=await searchBusinesses(query,batch.sample_limit,batch.country_code);
+    const search=await searchBusinessesWithFallback(query,batch.sample_limit,batch.country_code);
+    const results=search.results;
     const saved=[];
     for(const result of results) {
       const website=normalizeWebsite(result.website);
@@ -45,8 +47,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       saved.push({id:companyId,name:result.name,website,contactPageUrl:form.contactPageUrl,hasContactForm:!!form.contactPageUrl});
     }
     await supabase.from("geo_target_batches").update({status:"completed",updated_at:new Date().toISOString()}).eq("id",id).eq("workspace_id",workspaceId);
-    await supabase.from("audit_logs").insert({workspace_id:workspaceId,actor_id:user.id,event_type:"geo_target_batch.discovered",entity_type:"geo_target_batch",entity_id:id,metadata:{query,result_count:saved.length}});
-    return NextResponse.json({batchId:id,query,results:saved,count:saved.length,limit:batch.sample_limit});
+    await supabase.from("audit_logs").insert({workspace_id:workspaceId,actor_id:user.id,event_type:"geo_target_batch.discovered",entity_type:"geo_target_batch",entity_id:id,metadata:{query,result_count:saved.length,search_provider:search.provider,attempted_providers:search.attemptedProviders}});
+    return NextResponse.json({batchId:id,query,results:saved,count:saved.length,limit:batch.sample_limit,searchProvider:search.provider,attemptedProviders:search.attemptedProviders});
   } catch(error) {
     await supabase.from("geo_target_batches").update({status:"paused",updated_at:new Date().toISOString()}).eq("id",id).eq("workspace_id",workspaceId);
     const message=error instanceof Error?error.message:"Business discovery failed.";
