@@ -96,6 +96,18 @@ Do not imply that a static HTML preview is a working browser form fill. Current 
 - Added staging SQL verification and a follow-up RLS/index tuning migration. Staging verification shows 8 workflow policies, RLS enabled, browser roles denied access to provider cache, and all new application/job tables empty.
 - CI for the workflow implementation passed typecheck, tests, and production build on the then-current revision. Re-run CI after any subsequent edits before considering the PR ready.
 
+
+
+## Business search provider failover
+- Company discovery uses a free-provider cascade: Tavily (when configured), Serper Google organic results (when configured), then the existing DuckDuckGo HTML endpoint.
+- Only the first provider that returns usable results is used for a discovery run; later providers are fallbacks, not parallel duplicate searches.
+- Tavily's free Researcher plan currently advertises 1,000 credits/month with no card. Serper currently advertises 2,500 free trial queries; this is a one-time allowance, not a monthly quota. Provider terms can change.
+- Add `TAVILY_API_KEY` and `SERPER_API_KEY` as server-side Vercel environment variables only. Never expose either key to the browser or Telegram Mini App.
+- If no keys are configured, the system still attempts DuckDuckGo. If a provider is blocked, rate-limited, empty, or unavailable, it proceeds to the next provider.
+- No billing upgrade, pay-as-you-go mode, card requirement, or paid fallback is enabled by code. Provider free quotas stop when exhausted.
+- Results remain unverified leads with `needs_review`; provider ranking is not employer verification. The API response and audit metadata identify the provider used and providers attempted.
+- No database migration is required for this provider switch.
+
 ## Existing code baseline and gaps observed
 - Existing `app/mini-app/project-bezos/page.tsx` loads `/api/mailboxes` during initial page load and includes mailbox suggestion/address lookup controls. This makes an otherwise optional connection a page-load dependency and must be removed from the core profile flow.
 - `contact_profiles` already stores a manually entered `sender_email`; the API validates it without requiring a mailbox. This is a good base.
