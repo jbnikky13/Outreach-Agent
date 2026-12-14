@@ -69,13 +69,31 @@ export default function ProjectBezosDiscoveryPage() {
   async function discover(batch: Batch) {
     setBusy(batch.id); setError(""); setNotice("");
     try {
-      const response = await fetch("/api/telegram/geo-batches/" + batch.id + "/discover", { method: "POST" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Discovery failed");
+      let response: Response;
+      try {
+        response = await fetch("/api/telegram/geo-batches/" + batch.id + "/discover", {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store"
+        });
+      } catch (cause) {
+        const detail = cause instanceof Error ? cause.message : "Network request failed.";
+        throw new Error("The Mini App could not reach the Project Bezos discovery API. " + detail);
+      }
+      let data: any;
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error("The Project Bezos API returned a non-JSON response (HTTP " + response.status + "). Check the deployment and server logs.");
+      }
+      if (!response.ok) {
+        const reference = typeof data.requestId === "string" ? " Reference: " + data.requestId + "." : "";
+        throw new Error((data.error || "Discovery failed.") + reference);
+      }
       await load();
       const provider = typeof data.searchProvider === "string" ? data.searchProvider : "unknown";
       const attempted = Array.isArray(data.attemptedProviders) ? data.attemptedProviders.filter((value: unknown): value is string => typeof value === "string") : [];
-      setNotice("Found and saved " + data.count + " businesses for " + batch.region + ". Search provider: " + provider + (attempted.length ? " (attempted: " + attempted.join(" → ") + ")." : "."));
+      setNotice("Found and saved " + data.count + " businesses for " + batch.region + ". Search provider: " + provider + (attempted.length ? " (attempted: " + attempted.join(" → ") + ")." : ".") + (data.requestId ? " Reference: " + data.requestId : ""));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Discovery failed");
     } finally { setBusy(""); }
