@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Legacy business-discovery URL now leads to Project Bezos job applications. */
+/** Route the old discovery path into the marine contract intelligence workspace. */
 export default function DiscoveryRedirectPage() {
-  redirect("/mini-app/project-bezos/applications");
+  redirect("/mini-app/project-bezos");
 }
