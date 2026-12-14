@@ -1,20 +1,16 @@
 {
-  "name": "outreach-agent",
+  "name": "project-bezos",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
-    "send:approved": "tsx scripts/send-approved.ts",
     "typecheck": "tsc --noEmit",
-    "followups:generate": "tsx scripts/generate-followups.ts",
     "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "latest",
-    "@tavily/core": "^1.1.0",
     "lucide-react": "latest",
     "next": "latest",
     "react": "latest",

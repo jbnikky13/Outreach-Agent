@@ -1,27 +1,30 @@
-# Outreach Agent
+# Project Bezos
 
-A workspace-scoped outreach assistant built with Next.js, Supabase, Telegram and per-member Gmail/Outlook connections.
+Project Bezos is a Telegram-first job discovery and application-preparation workspace built with Next.js, Supabase and Telegram.
 
-## Current workflow
+## Supported workflow
 
-1. A workspace owner invites members. There is no public signup.
-2. Members link their Telegram account using a short-lived, single-use code.
-3. Each member connects and selects their own Gmail or Outlook mailbox.
-4. Members manage campaigns and prospects in the web app.
-5. The app can generate a draft from workspace campaign and prospect information.
-6. A workspace member explicitly approves the stored draft.
-7. Sending is guarded by the approval record, the draft creator's selected mailbox, provider identity verification and a one-shot send claim.
+1. A workspace owner invites a candidate. There is no public signup.
+2. The candidate signs in to the invited account and links Telegram with a short-lived, single-use code.
+3. The candidate maintains a verified profile and job preferences.
+4. Project Bezos discovers vacancies from supported public job feeds and matches them against the candidate profile.
+5. The candidate reviews vacancy sources and can confirm the employer's official vacancy URL.
+6. The system prepares tailored application drafts and likely form answers.
+7. The candidate edits, reviews and explicitly approves a specific draft version.
+8. Approved drafts can be used to prepare a one-time browser form-fill handoff. The system does not submit applications automatically.
 
-Company research and contact-form preparation are available through Telegram. Research results are stored as leads requiring human verification. Contact-form tasks are prepared for manual review; the bot does not submit forms.
+## Safety boundaries
 
-## Safety and current limitations
+- No mailbox connection is required for the job-search workflow.
+- No application is submitted automatically.
+- Approval is bound to an exact draft version; editing creates a new version and invalidates prior approval.
+- Telegram webhook requests are validated using Telegram's configured secret token.
+- Mini App sessions are created only after validating Telegram's signed initialization data and checking workspace membership.
+- Candidate data and application records are workspace-scoped through Supabase access controls.
 
-- Email sending remains disabled unless `MAIL_SEND_ENABLED=true` is explicitly configured.
-- Live Gmail and Microsoft OAuth connection, token refresh, identity verification and controlled send tests remain outstanding.
-- Every draft must be bound to the creator's own selected mailbox. There is no global sender fallback.
-- The legacy global-mailbox send, reply-sync and follow-up scripts are disabled.
-- The old scheduled GitHub Actions workflows are now inert. Reply synchronization and follow-up generation must be rebuilt for per-user mailboxes before reactivation.
-- Opportunity discovery beyond the current company-research workflow, document ingestion, and multi-workspace selection in the UI remain incomplete.
+## Environment
+
+See `.env.example` for the Project Bezos runtime configuration. Never commit Supabase service-role keys, Telegram bot tokens, webhook secrets or AI provider keys.
 
 ## Development checks
 
@@ -29,8 +32,4 @@ Company research and contact-form preparation are available through Telegram. Re
 - `npm test`
 - `npm run build`
 
-GitHub Actions runs these checks on pull requests. Do not put OAuth secrets, Supabase service-role keys, bot tokens or encryption keys in source control.
-
-## Deployment status
-
-The active implementation is being tested on `feat/outreach-agent-2-architecture` with the separate staging Supabase project. Production migrations, environment variables and deployment are not part of this branch's current test procedure.
+The pull-request workflow runs these checks. Production releases are made from reviewed changes on `main`.

@@ -46,7 +46,8 @@ async function reply(chatId: number, text: string, replyMarkup?: unknown) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) })
   });
-  if (!response.ok) throw new Error("Telegram sendMessage failed: " + response.status);
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result?.ok !== true) throw new Error("Telegram sendMessage failed: " + response.status);
 }
 
 export async function POST(request: Request) {
@@ -169,7 +170,7 @@ export async function POST(request: Request) {
 
     if (/^\/start(?:\s|$)/i.test(text)) {
       const miniAppUrl = new URL("/mini-app/project-bezos", appBaseUrl(request)).toString();
-      await fetch("https://api.telegram.org/bot" + required("TELEGRAM_BOT_TOKEN") + "/setMyCommands", {
+      const commandResponse = await fetch("https://api.telegram.org/bot" + required("TELEGRAM_BOT_TOKEN") + "/setMyCommands", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ commands: [
@@ -178,9 +179,13 @@ export async function POST(request: Request) {
           { command: "help", description: "Show Project Bezos commands" }
         ] })
       });
+      const commandResult = await commandResponse.json().catch(() => ({}));
+      if (!commandResponse.ok || commandResult?.ok !== true) {
+        console.error("Telegram command menu update failed", commandResponse.status, commandResult?.description ?? "unknown error");
+      }
       // Replace any previously configured legacy Telegram menu button. Updating
       // commands alone does not change the persistent Mini App launch button.
-      await fetch("https://api.telegram.org/bot" + required("TELEGRAM_BOT_TOKEN") + "/setChatMenuButton", {
+      const menuResponse = await fetch("https://api.telegram.org/bot" + required("TELEGRAM_BOT_TOKEN") + "/setChatMenuButton", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -188,6 +193,10 @@ export async function POST(request: Request) {
           menu_button: { type: "web_app", text: "Project Bezos", web_app: { url: miniAppUrl } }
         })
       });
+      const menuResult = await menuResponse.json().catch(() => ({}));
+      if (!menuResponse.ok || menuResult?.ok !== true) {
+        console.error("Telegram chat menu button update failed", menuResponse.status, menuResult?.description ?? "unknown error");
+      }
       await reply(
         chatId,
         "Welcome to Project Bezos. Open your workspace below. If this is your first visit, sign in with the email and password for your existing invited workspace account to securely connect Telegram.",
