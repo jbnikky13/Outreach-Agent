@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     }
     const workspaceName = typeof body.workspaceName === "string"
       ? body.workspaceName.trim().slice(0, 120)
-      : "Outreach Agent Workspace";
+      : "Project Bezos Workspace";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json({ error: "A valid first-owner email is required." }, { status: 400 });
     }
