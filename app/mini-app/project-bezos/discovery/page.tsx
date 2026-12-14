@@ -1,5 +1,7 @@
 "use client";
 
+import { ensureProjectBezosTelegramSession } from "../telegram-session";
+
 import { useEffect, useState } from "react";
 
 type Batch = { id: string; region: string; country_name: string; industry: string; status: string; sample_limit: number };
