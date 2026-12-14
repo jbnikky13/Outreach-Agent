@@ -70,8 +70,7 @@ export default function ProjectBezosApplicationsPage() {
     setEmailSubject(content.emailSubject ?? "");
     setEmailBody(content.emailBody ?? "");
     setAnswersJson(JSON.stringify(content.formAnswers ?? [], null, 2));
-    setMissingInfo((content.missingInformation ?? []).join("
-"));
+    setMissingInfo((content.missingInformation ?? []).join("\n"));
     const job = opportunityFor(selected);
     setFormUrl(job?.application_url || job?.source_url || "");
     setFormToken(""); setFormExpires("");
@@ -134,8 +133,7 @@ export default function ProjectBezosApplicationsPage() {
           action: "edit", expectedVersion: selected.current_version,
           content: {
             ...currentVersion.content, coverLetter, emailSubject, emailBody, formAnswers: answers,
-            missingInformation: missingInfo.split("
-").map(value => value.trim()).filter(Boolean)
+            missingInformation: missingInfo.split("\n").map(value => value.trim()).filter(Boolean)
           }
         })
       });
