@@ -1,5 +1,7 @@
 "use client";
 
+import { ensureProjectBezosTelegramSession } from "../telegram-session";
+
 import { useEffect, useState, type FormEvent } from "react";
 
 type Profile = {
@@ -95,7 +97,7 @@ export default function ProjectBezosPage() {
     }
   }
 
-  useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "Could not load PROJECT BEZOS.")); }, []);
+  useEffect(() => {\n    ensureProjectBezosTelegramSession()\n      .then(() => load())\n      .catch((e) => setError(e instanceof Error ? e.message : "Could not authenticate or load PROJECT BEZOS."));\n  }, []);
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy("profile"); setError(""); setNotice("");
