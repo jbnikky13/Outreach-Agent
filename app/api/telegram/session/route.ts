@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { createHash, randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { validateTelegramWebAppInitData } from "../../../../lib/server/telegram-webapp-auth";
-import { isValidTelegramBridgeSecret } from "../../../../lib/server/telegram-identity-bridge";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
 import { createTelegramRateLimitKey, getTelegramRateLimitAddress } from "../../../../lib/server/telegram-rate-limit";
 
@@ -62,8 +61,8 @@ async function resolveTelegramIdentity(initData: string, botToken: string) {
     signal: AbortSignal.timeout(10000)
   });
   const payload = await response.json().catch(() => ({})) as { telegramUserId?: unknown; authDate?: unknown; error?: unknown };
-  if (!response.ok || !Number.isSafeInteger(payload.telegramUserId) || Number(payload.telegramUserId) <= 0 ||
-      !Number.isSafeInteger(payload.authDate) || Number(payload.authDate) <= 0) {
+  if (!response.ok || typeof payload.telegramUserId !== "number" || !Number.isSafeInteger(payload.telegramUserId) || payload.telegramUserId <= 0 ||
+      typeof payload.authDate !== "number" || !Number.isSafeInteger(payload.authDate) || payload.authDate <= 0) {
     throw new Error("Telegram could not verify this Mini App launch. Close and reopen it.");
   }
   return {
