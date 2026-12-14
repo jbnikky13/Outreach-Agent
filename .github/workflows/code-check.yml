@@ -22,7 +22,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: Validate Project Bezos browser helper
+      - name: Validate Project Bezos browser helper and non-submitting fixture
         run: |
           node --check browser-extension/project-bezos-fill/popup.js
           node -e "JSON.parse(require('node:fs').readFileSync('browser-extension/project-bezos-fill/manifest.json', 'utf8'))"
+          node --test tests/project-bezos-form-helper.test.ts

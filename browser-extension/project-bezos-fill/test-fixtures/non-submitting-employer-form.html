@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Project Bezos Form Fill Test Fixture</title></head>
+<body>
+  <main>
+    <h1>Non-submitting employer form test</h1>
+    <p>This fixture is local test content only. It does not send data anywhere.</p>
+    <form id="fixture">
+      <label>Full name <input name="full_name" autocomplete="name"></label>
+      <label>Email address <input type="email" name="email" autocomplete="email"></label>
+      <label>Phone number <input type="tel" name="phone" autocomplete="tel"></label>
+      <label>Location <input name="location"></label>
+      <label>Professional summary <textarea name="professional_summary"></textarea></label>
+      <label>Cover letter <textarea name="cover_letter"></textarea></label>
+      <label>Work authorization (manual review only) <select name="work_authorization"><option value="">Select manually</option><option>Yes</option><option>No</option></select></label>
+      <label><input type="checkbox" name="consent"> I agree to test terms (must remain manual)</label>
+      <label>CV upload (manual only) <input type="file" name="resume"></label>
+      <button type="submit">Test submit (blocked)</button>
+    </form>
+    <output id="result" aria-live="polite"></output>
+  </main>
+  <script>
+    document.getElementById("fixture").addEventListener("submit", event => {
+      event.preventDefault();
+      document.getElementById("result").textContent = "Blocked: this fixture never submits or transmits data.";
+    });
+  </script>
+</body>
+</html>

@@ -26,7 +26,7 @@ export default function ProjectBezosApplicationsPage() {
   const [coverLetter, setCoverLetter] = useState("");
   const [emailSubject, setEmailSubject] = useState("");
   const [emailBody, setEmailBody] = useState("");
-  const [answersJson, setAnswersJson] = useState("[]");
+  const [formAnswers, setFormAnswers] = useState<any[]>([]);
   const [missingInfo, setMissingInfo] = useState("");
   const [formUrl, setFormUrl] = useState("");
   const [formToken, setFormToken] = useState("");
@@ -69,7 +69,7 @@ export default function ProjectBezosApplicationsPage() {
     setCoverLetter(content.coverLetter ?? "");
     setEmailSubject(content.emailSubject ?? "");
     setEmailBody(content.emailBody ?? "");
-    setAnswersJson(JSON.stringify(content.formAnswers ?? [], null, 2));
+    setFormAnswers(Array.isArray(content.formAnswers) ? content.formAnswers : []);
     setMissingInfo((content.missingInformation ?? []).join("\n"));
     const job = opportunityFor(selected);
     setFormUrl(job?.application_url || job?.source_url || "");
@@ -122,9 +122,6 @@ export default function ProjectBezosApplicationsPage() {
 
   async function saveEdit() {
     if (!selected || !currentVersion) return;
-    let answers: any;
-    try { answers = JSON.parse(answersJson); if (!Array.isArray(answers)) throw new Error(); }
-    catch { setError("Form answers must be a valid JSON array."); return; }
     setBusy("save"); setError(""); setNotice("");
     try {
       const response = await fetch("/api/telegram/job-applications/" + selected.id, {
@@ -132,7 +129,7 @@ export default function ProjectBezosApplicationsPage() {
         body: JSON.stringify({
           action: "edit", expectedVersion: selected.current_version,
           content: {
-            ...currentVersion.content, coverLetter, emailSubject, emailBody, formAnswers: answers,
+            ...currentVersion.content, coverLetter, emailSubject, emailBody, formAnswers,
             missingInformation: missingInfo.split("\n").map(value => value.trim()).filter(Boolean)
           }
         })
@@ -141,6 +138,24 @@ export default function ProjectBezosApplicationsPage() {
       if (!response.ok) throw new Error(data.error || "Could not save edits.");
       await load(); setNotice("Saved as a new draft version. Any previous approval has been invalidated.");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save edits."); }
+    finally { setBusy(""); }
+  }
+
+  async function regenerateSection(target: "coverLetter" | "answer", index?: number) {
+    if (!selected) return;
+    setBusy(target === "coverLetter" ? "regen-cover" : "regen-answer:" + index);
+    setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/job-applications/" + selected.id + "/regenerate", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target, index })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not regenerate this section.");
+      if (target === "coverLetter") setCoverLetter(data.text);
+      else setFormAnswers(previous => previous.map((item, i) => i === index ? { ...item, answer: data.text, confidence: "medium" } : item));
+      setNotice("Only this section was regenerated. Review it and save edits to create a new version.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Regeneration failed."); }
     finally { setBusy(""); }
   }
 
@@ -246,9 +261,21 @@ export default function ProjectBezosApplicationsPage() {
         <h2>Review application · version {currentVersion.version_no}</h2>
         <p className="tg-note">Every edit creates a new immutable version and invalidates any previous approval. Review all facts, attachments and answers before approving.</p>
         <label>Cover letter<textarea rows={12} value={coverLetter} onChange={event => setCoverLetter(event.target.value)} disabled={selected.status === "submitted"} /></label>
+        <button type="button" className="tg-small-action" disabled={!!busy} onClick={() => regenerateSection("coverLetter")}>{busy === "regen-cover" ? "Regenerating…" : "Regenerate cover letter only"}</button>
         <label>Email subject<input value={emailSubject} onChange={event => setEmailSubject(event.target.value)} /></label>
         <label>Email body<textarea rows={8} value={emailBody} onChange={event => setEmailBody(event.target.value)} /></label>
-        <label>Application form answers (JSON array; edit question, answer and factual basis)<textarea rows={10} value={answersJson} onChange={event => setAnswersJson(event.target.value)} /></label>
+        <section className="tg-review-task">
+          <h3>Application questions and answers</h3>
+          <p className="tg-note">Edit each answer separately. Factual basis and confidence are retained for review.</p>
+          {formAnswers.map((item, index) => <div className="tg-panel" key={index}>
+            <label>Question {index + 1}<textarea rows={2} value={item.question ?? ""} onChange={event => setFormAnswers(previous => previous.map((answer, i) => i === index ? { ...answer, question: event.target.value } : answer))} /></label>
+            <label>Answer<textarea rows={4} value={item.answer ?? ""} onChange={event => setFormAnswers(previous => previous.map((answer, i) => i === index ? { ...answer, answer: event.target.value, confidence: "medium" } : answer))} /></label>
+            <label>Factual basis<textarea rows={2} value={item.basis ?? ""} onChange={event => setFormAnswers(previous => previous.map((answer, i) => i === index ? { ...answer, basis: event.target.value } : answer))} /></label>
+            <span className="tg-note">Confidence: {item.confidence || "not specified"}</span>
+            <button type="button" className="tg-small-action" disabled={!!busy || !item.question?.trim()} onClick={() => regenerateSection("answer", index)}>{busy === "regen-answer:" + index ? "Regenerating…" : "Regenerate this answer only"}</button>
+          </div>)}
+          <button type="button" className="tg-small-action" onClick={() => setFormAnswers(previous => [...previous, { question: "", answer: "", basis: "", confidence: "missing" }])}>Add application question</button>
+        </section>
         <label>Missing information / questions (one per line)<textarea rows={4} value={missingInfo} onChange={event => setMissingInfo(event.target.value)} /></label>
         <div className="tg-actions">
           <button className="tg-small-action" disabled={!!busy || ["submitted","submission_failed"].includes(selected.status)} onClick={saveEdit}>{busy === "save" ? "Saving…" : "Save edits as new version"}</button>
