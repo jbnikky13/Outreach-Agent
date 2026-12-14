@@ -36,7 +36,7 @@ test("fills only clear exact identity matches and reports remaining controls",()
   assert.equal(consent.value,"");
   assert.equal(file.value,"");
   assert.equal(summary.filled,2);
-  assert.ok(summary.manual.some(v=>v.includes("Work authorization")));
+  assert.ok(summary.skippedFields.some(v=>v.includes("Work authorization")));
   assert.ok(summary.manual.some(v=>v.includes("CV upload")));
   assert.ok(summary.manual.some(v=>v.includes("I agree")));
   assert.equal(summary.filledFields.length,2);
@@ -68,4 +68,13 @@ test("fixture blocks submission and contains manual-only sensitive controls",()=
   assert.match(fixtureSource, /type="file"/);
   assert.match(fixtureSource, /name="work_authorization"/);
   assert.doesNotMatch(fixtureSource, /action=["']https?:/i);
+  const script = fixtureSource.split("<script>")[1].split("</script>")[0];
+  let prevented = false, output = "";
+  const form = { handler: null, addEventListener(type, fn) { this.handler = fn; } };
+  const outputNode = { set textContent(value) { output = value; } };
+  const fakeDocument = { getElementById(id) { return id === "fixture" ? form : outputNode; } };
+  vm.runInNewContext(script, { document: fakeDocument });
+  form.handler({ preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.match(output, /Blocked: this fixture never submits/);
 });
