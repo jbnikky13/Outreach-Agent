@@ -33,7 +33,9 @@ export function inferMarineContractType(value: string): typeof marineContractTyp
 }
 
 export function buildMarineSearchQuery(input: { mode: "companies" | "contracts"; service: string; location: string; keywords?: string }): string {
-  const service = cleanMarineText(input.service, 180) || "marine support services";
+  const allServices = ["offshore support vessel charter", "tugboats and barges", "marine logistics and crew transfer", "ship chandling and marine supplies", "port and terminal support", "vessel maintenance and repair", "mooring and towing", "diving and subsea support", "marine equipment procurement", "crew supply and manning", "waste management and environmental services", "general marine support"];
+  const selectedService = cleanMarineText(input.service, 500) || "All marine services";
+  const service = /^all marine services$/i.test(selectedService) ? allServices.join(", ") : selectedService;
   const location = cleanMarineText(input.location, 180) || "Nigeria and Gulf of Guinea";
   const extra = cleanMarineText(input.keywords, 500);
   return input.mode === "contracts"
