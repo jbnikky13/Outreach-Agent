@@ -80,18 +80,18 @@ function fillApprovedFields(payload) {
     if (!descriptor || forbidden.test(descriptor)) {
       skipped++; if (raw) skippedFields.push(raw + " (safety restricted)"); continue;
     }
-    const exactDescriptor = normalize([label, control.getAttribute("aria-label"), control.name, control.id, control.autocomplete].join(" "));
+    const exactParts = [label, control.getAttribute("aria-label"), control.name, control.id, control.autocomplete].filter(Boolean).map(normalize);
     let value = "", matchedKey = "";
     const auto = normalize(control.autocomplete);
     const autoMap = { name:"full_name", "given-name":"full_name", email:"email", tel:"phone", "address-level2":"location", url:"portfolio_url" };
     if (autoMap[auto] && fields[autoMap[auto]]) { matchedKey = autoMap[auto]; value = String(fields[matchedKey]); }
     if (!value) {
-      const exact = aliases.filter(([pattern]) => pattern.test(exactDescriptor));
+      const exact = aliases.filter(([pattern]) => exactParts.some(part => pattern.test(part)));
       if (exact.length === 1) { matchedKey = exact[0][1]; value = String(fields[matchedKey] || ""); }
     }
     if (!value) {
       const keyMatches = Object.entries(fields).filter(([key, item]) => item && tokens(key.replace(/_/g," ")).length >= 1 &&
-        normalize(key.replace(/_/g," ")) === normalize(exactDescriptor));
+        exactParts.includes(normalize(key.replace(/_/g," "))));
       if (keyMatches.length === 1) { matchedKey = keyMatches[0][0]; value = String(keyMatches[0][1]); }
     }
     if (!value && /cover letter|letter of interest|why are you applying|application message/.test(descriptor)) value = String(draft.coverLetter || "");
