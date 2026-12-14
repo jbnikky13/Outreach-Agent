@@ -44,3 +44,26 @@ test("pipeline statuses are controlled and text input is bounded", () => {
   assert.equal(cleanMarineText("  a\n b  ", 3), "a b");
   assert.equal(cleanMarineText({ unsafe: true }), "");
 });
+
+import { buildMarineContactDraft } from "../lib/project-bezos/contact-form-draft";
+
+test("marine contact form drafts expose missing facts instead of inventing capabilities", () => {
+  const draft = buildMarineContactDraft("Example Offshore", { businessName: "MarineCo", contactName: "A Person" });
+  assert.match(draft.subject, /Example Offshore/);
+  assert.match(draft.message, /\\[ADD ONLY THE MARINE SERVICES YOU CAN DELIVER OR ARRANGE\\]/);
+  assert.match(draft.message, /\\[ADD VERIFIED OPERATING LOCATIONS\\]/);
+  assert.match(draft.message, /\\[YOUR BUSINESS EMAIL\\]/);
+  assert.doesNotMatch(draft.message, /owns a vessel|certified operator|has a fleet/i);
+});
+
+test("marine contact form drafts use only the supplied business profile facts", () => {
+  const draft = buildMarineContactDraft("Example Offshore", {
+    businessName: "MarineCo", contactName: "A Person", email: "ops@example.com", phone: "+2348000000000",
+    services: "Tugboat charter and port support", operatingArea: "Onne and Port Harcourt", capabilityNotes: "Can coordinate local port logistics"
+  });
+  assert.match(draft.message, /Tugboat charter and port support/);
+  assert.match(draft.message, /Onne and Port Harcourt/);
+  assert.match(draft.message, /Can coordinate local port logistics/);
+  assert.equal(draft.values.email, "ops@example.com");
+  assert.equal(draft.values.phone, "+2348000000000");
+});
