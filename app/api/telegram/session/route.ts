@@ -36,6 +36,42 @@ function reject(message: string, status: number) {
   return NextResponse.json({ error: message }, { status });
 }
 
+async function resolveTelegramIdentity(initData: string, botToken: string) {
+  const bridgeUrl = process.env.TELEGRAM_IDENTITY_BRIDGE_URL?.trim();
+  const bridgeSecret = process.env.TELEGRAM_IDENTITY_BRIDGE_SECRET?.trim();
+  if (!bridgeUrl && !bridgeSecret) return validateTelegramWebAppInitData(initData, botToken);
+  if (!bridgeUrl || !bridgeSecret || bridgeSecret.length < 32) {
+    throw new Error("Telegram identity bridge is not fully configured.");
+  }
+  let endpoint: URL;
+  try {
+    endpoint = new URL(bridgeUrl);
+  } catch {
+    throw new Error("Telegram identity bridge URL is invalid.");
+  }
+  if (endpoint.protocol !== "https:") throw new Error("Telegram identity bridge must use HTTPS.");
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-project-bezos-bridge-secret": bridgeSecret
+    },
+    body: JSON.stringify({ initData }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000)
+  });
+  const payload = await response.json().catch(() => ({})) as { telegramUserId?: unknown; authDate?: unknown; error?: unknown };
+  if (!response.ok || typeof payload.telegramUserId !== "number" || !Number.isSafeInteger(payload.telegramUserId) || payload.telegramUserId <= 0 ||
+      typeof payload.authDate !== "number" || !Number.isSafeInteger(payload.authDate) || payload.authDate <= 0) {
+    throw new Error("Telegram could not verify this Mini App launch. Close and reopen it.");
+  }
+  return {
+    telegramUserId: Number(payload.telegramUserId),
+    authDate: Number(payload.authDate),
+    initDataHash: createHash("sha256").update(initData).digest("hex")
+  };
+}
+
 export async function POST(request: Request) {
   try {
     if (!isSameOrigin(request)) {
@@ -49,7 +85,8 @@ export async function POST(request: Request) {
     const supabase = createClient(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"), {
       auth: { autoRefreshToken: false, persistSession: false }
     });
-    const rateLimitKey = createTelegramRateLimitKey(address, botToken);
+    const rateLimitPepper = process.env.TELEGRAM_IDENTITY_BRIDGE_SECRET?.trim() || botToken;
+    const rateLimitKey = createTelegramRateLimitKey(address, rateLimitPepper);
     const { data: allowed, error: rateLimitError } = await supabase.rpc("consume_telegram_session_rate_limit", {
       p_key_hash: rateLimitKey,
       p_limit: 10,
@@ -74,7 +111,7 @@ export async function POST(request: Request) {
       return reject("Telegram authentication data is required.", 400);
     }
 
-    const identity = validateTelegramWebAppInitData(body.initData, botToken);
+    const identity = await resolveTelegramIdentity(body.initData, botToken);
 
     const { data: account, error: accountError } = await supabase
       .from("telegram_accounts")
