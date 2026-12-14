@@ -50,11 +50,11 @@ export default function AcceptInvite() {
       return;
     }
     setMessage("Invitation accepted. Opening your workspace…");
-    router.replace("/");
+    router.replace("/mini-app/project-bezos");
   }
 
   return <main className="auth-shell"><section className="auth-card">
-    <div className="eyebrow">OUTREACH AGENT</div>
+    <div className="eyebrow">PROJECT BEZOS</div>
     <h1>Join a workspace</h1>
     <p className="muted">{email ? "Signed in as " + email : "Secure invitation acceptance"}</p>
     {!token && <p className="auth-message">This invitation link is missing its token. Ask your workspace administrator for a new invitation.</p>}
