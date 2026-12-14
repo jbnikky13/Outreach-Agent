@@ -54,7 +54,7 @@ test("ambiguous question similarity is not filled and is reported uncertain",()=
 });
 
 test("select controls require one exact option; partial matches are not accepted",()=>{
-  const select=makeControl({tagName:"SELECT",type:"select-one",name:"location",label:"Location",options:[{text:"New York City",value:"nyc"},{text:"New York",value:"ny"}]});
+  const select=makeControl({tagName:"SELECT",type:"select-one",name:"location",label:"Location",options:[{text:"New York",value:"ny1"},{text:"New York",value:"ny2"}]});
   const result=runFill([select],{candidate:{location:"New York"},draft:{}});
   assert.equal(select.value,"");
   assert.ok(result.manual.some(v=>v.includes("no unique exact option")));
