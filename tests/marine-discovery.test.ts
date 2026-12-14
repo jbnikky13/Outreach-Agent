@@ -67,3 +67,10 @@ test("marine contact form drafts use only the supplied business profile facts", 
   assert.equal(draft.values.email, "ops@example.com");
   assert.equal(draft.values.phone, "+2348000000000");
 });
+
+test("all marine services search expands across every listed service category", () => {
+  const query = buildMarineSearchQuery({ mode: "companies", service: "All marine services", location: "Nigeria" });
+  for (const category of ["offshore support vessel charter", "tugboats and barges", "ship chandling and marine supplies", "port and terminal support", "vessel maintenance and repair", "mooring and towing", "diving and subsea support", "marine equipment procurement", "crew supply and manning", "waste management and environmental services"]) {
+    assert.match(query, new RegExp(category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
+  }
+});
