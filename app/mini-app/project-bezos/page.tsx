@@ -37,8 +37,7 @@ const emptyPreferences: PreferencesForm = {
   sponsorshipRequired: false, excludeKeywords: "", preferredSources: "company career pages",
   notes: ""
 };
-const splitLines = (value: string) => value.split(/[,
-]/).map((item) => item.trim()).filter(Boolean);
+const splitLines = (value: string) => value.split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
 
 export default function ProjectBezosPage() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -77,12 +76,10 @@ export default function ProjectBezosPage() {
       setCandidateForm({
         fullName: cj.candidate.full_name ?? "", professionalTitle: cj.candidate.professional_title ?? "",
         email: cj.candidate.email ?? "", phone: cj.candidate.phone ?? "", location: cj.candidate.location ?? "",
-        professionalSummary: cj.candidate.professional_summary ?? "", skills: (cj.candidate.skills ?? []).join("
-"),
+        professionalSummary: cj.candidate.professional_summary ?? "", skills: (cj.candidate.skills ?? []).join("\n"),
         workHistory: JSON.stringify(cj.candidate.work_history ?? [], null, 2),
         education: JSON.stringify(cj.candidate.education ?? [], null, 2),
-        certifications: (cj.candidate.certifications ?? []).join("
-"),
+        certifications: (cj.candidate.certifications ?? []).join("\n"),
         portfolioUrl: cj.candidate.portfolio_url ?? "", linkedinUrl: cj.candidate.linkedin_url ?? "",
         githubUrl: cj.candidate.github_url ?? "", workAuthorization: cj.candidate.work_authorization ?? ""
       });
@@ -90,19 +87,12 @@ export default function ProjectBezosPage() {
     if (c.ok && cj.preferences) {
       const pref = cj.preferences;
       setPreferencesForm({
-        targetTitles: (pref.target_titles ?? []).join("
-"), industries: (pref.industries ?? []).join("
-"),
-        preferredLocations: (pref.preferred_locations ?? []).join("
-"), workModes: (pref.work_modes ?? []).join("
-"),
-        employmentTypes: (pref.employment_types ?? []).join("
-"), salaryMin: pref.salary_min == null ? "" : String(pref.salary_min),
+        targetTitles: (pref.target_titles ?? []).join("\n"), industries: (pref.industries ?? []).join("\n"),
+        preferredLocations: (pref.preferred_locations ?? []).join("\n"), workModes: (pref.work_modes ?? []).join("\n"),
+        employmentTypes: (pref.employment_types ?? []).join("\n"), salaryMin: pref.salary_min == null ? "" : String(pref.salary_min),
         salaryCurrency: pref.salary_currency ?? "USD", remoteOnly: pref.remote_only === true,
-        sponsorshipRequired: pref.sponsorship_required === true, excludeKeywords: (pref.exclude_keywords ?? []).join("
-"),
-        preferredSources: (pref.preferred_sources ?? []).join("
-"), notes: pref.notes ?? ""
+        sponsorshipRequired: pref.sponsorship_required === true, excludeKeywords: (pref.exclude_keywords ?? []).join("\n"),
+        preferredSources: (pref.preferred_sources ?? []).join("\n"), notes: pref.notes ?? ""
       });
     }
   }
