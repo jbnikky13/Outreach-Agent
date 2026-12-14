@@ -57,7 +57,11 @@ export default function ProjectBezosApplicationsPage() {
     if (requested && appData.applications?.some((item: Application) => item.id === requested)) setSelectedId(requested);
   }
 
-  useEffect(() => {\n    ensureProjectBezosTelegramSession()\n      .then(() => load())\n      .catch(cause => setError(cause instanceof Error ? cause.message : "Could not authenticate or load applications."));\n  }, []);
+  useEffect(() => {
+    ensureProjectBezosTelegramSession()
+      .then(() => load())
+      .catch(cause => setError(cause instanceof Error ? cause.message : "Could not authenticate or load applications."));
+  }, []);
 
   useEffect(() => {
     if (!selected || !currentVersion) return;
@@ -66,7 +70,8 @@ export default function ProjectBezosApplicationsPage() {
     setEmailSubject(content.emailSubject ?? "");
     setEmailBody(content.emailBody ?? "");
     setAnswersJson(JSON.stringify(content.formAnswers ?? [], null, 2));
-    setMissingInfo((content.missingInformation ?? []).join("\n"));
+    setMissingInfo((content.missingInformation ?? []).join("
+"));
     const job = opportunityFor(selected);
     setFormUrl(job?.application_url || job?.source_url || "");
     setFormToken(""); setFormExpires("");
@@ -129,7 +134,8 @@ export default function ProjectBezosApplicationsPage() {
           action: "edit", expectedVersion: selected.current_version,
           content: {
             ...currentVersion.content, coverLetter, emailSubject, emailBody, formAnswers: answers,
-            missingInformation: missingInfo.split("\n").map(value => value.trim()).filter(Boolean)
+            missingInformation: missingInfo.split("
+").map(value => value.trim()).filter(Boolean)
           }
         })
       });
