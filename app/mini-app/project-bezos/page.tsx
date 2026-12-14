@@ -1,169 +1,185 @@
 "use client";
 
 import { ensureProjectBezosTelegramSession } from "./telegram-session";
+import { useEffect, useState } from "react";
 
-import { useEffect, useState, type FormEvent } from "react";
+type SearchResult = { title: string; url: string; content: string; score: number };
+type Company = { id: string; company_name: string; website: string | null; industry: string | null; headquarters: string | null; description: string | null; source_urls: string[]; research_status: string; created_at: string };
+type Contract = { id: string; company_name: string; title: string; service_category: string; contract_type: string; location: string | null; summary: string | null; source_url: string; status: string; qualification_notes: string | null; created_at: string };
 
-type CandidateForm = {
-  fullName: string; professionalTitle: string; email: string; phone: string; location: string;
-  professionalSummary: string; skills: string; workHistory: string; education: string;
-  certifications: string; portfolioUrl: string; linkedinUrl: string; githubUrl: string; workAuthorization: string;
-};
-type PreferencesForm = {
-  targetTitles: string; industries: string; preferredLocations: string; workModes: string;
-  employmentTypes: string; salaryMin: string; salaryCurrency: string; remoteOnly: boolean;
-  sponsorshipRequired: boolean; excludeKeywords: string; preferredSources: string; notes: string;
-};
+const services = [
+  "Offshore support vessel charter", "Tugboats and barges", "Marine logistics and crew transfer",
+  "Ship chandling and marine supplies", "Port and terminal support", "Vessel maintenance and repair",
+  "Mooring and towing", "Diving and subsea support", "Marine equipment procurement",
+  "Crew supply and manning", "Waste management and environmental services", "General marine support"
+];
+const statuses = ["new", "monitoring", "qualified", "not_qualified", "proposal_preparing", "submitted", "won", "lost", "closed"];
+const statusLabel = (value: string) => value.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 
-const emptyCandidate: CandidateForm = {
-  fullName: "", professionalTitle: "", email: "", phone: "", location: "", professionalSummary: "",
-  skills: "", workHistory: "[]", education: "[]", certifications: "", portfolioUrl: "",
-  linkedinUrl: "", githubUrl: "", workAuthorization: ""
-};
-const emptyPreferences: PreferencesForm = {
-  targetTitles: "", industries: "", preferredLocations: "", workModes: "remote",
-  employmentTypes: "full-time", salaryMin: "", salaryCurrency: "USD", remoteOnly: false,
-  sponsorshipRequired: false, excludeKeywords: "", preferredSources: "Remotive\nArbeitnow",
-  notes: ""
-};
-const splitLines = (value: string) => value.split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
-
-export default function ProjectBezosPage() {
-  const [candidateForm, setCandidateForm] = useState<CandidateForm>(emptyCandidate);
-  const [preferencesForm, setPreferencesForm] = useState<PreferencesForm>(emptyPreferences);
-  const [candidateExists, setCandidateExists] = useState(false);
+export default function ProjectBezosMarinePage() {
+  const [mode, setMode] = useState<"companies" | "contracts">("companies");
+  const [service, setService] = useState("Offshore support vessel charter");
+  const [location, setLocation] = useState("Nigeria and Gulf of Guinea");
+  const [keywords, setKeywords] = useState("Port Harcourt, Rivers State, Lagos, Bonny, Onne");
+  const [results, setResults] = useState<SearchResult[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [contracts, setContracts] = useState<Contract[]>([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [queryUsed, setQueryUsed] = useState("");
+  const [companyNames, setCompanyNames] = useState<Record<string, string>>({});
+  const [contractStatuses, setContractStatuses] = useState<Record<string, string>>({});
+  const [contractNotes, setContractNotes] = useState<Record<string, string>>({});
 
   async function load() {
-    const response = await fetch("/api/telegram/candidate-profile", {
-      credentials: "same-origin",
-      cache: "no-store"
-    });
-    let payload: any = {};
-    try { payload = await response.json(); }
-    catch { throw new Error("Candidate profile API returned an invalid response."); }
-    if (!response.ok) throw new Error(payload.error || "Could not load your Project Bezos profile.");
-    if (payload.candidate) {
-      setCandidateExists(true);
-      setCandidateForm({
-        fullName: payload.candidate.full_name ?? "",
-        professionalTitle: payload.candidate.professional_title ?? "",
-        email: payload.candidate.email ?? "",
-        phone: payload.candidate.phone ?? "",
-        location: payload.candidate.location ?? "",
-        professionalSummary: payload.candidate.professional_summary ?? "",
-        skills: (payload.candidate.skills ?? []).join("\n"),
-        workHistory: JSON.stringify(payload.candidate.work_history ?? [], null, 2),
-        education: JSON.stringify(payload.candidate.education ?? [], null, 2),
-        certifications: (payload.candidate.certifications ?? []).join("\n"),
-        portfolioUrl: payload.candidate.portfolio_url ?? "",
-        linkedinUrl: payload.candidate.linkedin_url ?? "",
-        githubUrl: payload.candidate.github_url ?? "",
-        workAuthorization: payload.candidate.work_authorization ?? ""
-      });
-    }
-    if (payload.preferences) {
-      const pref = payload.preferences;
-      setPreferencesForm({
-        targetTitles: (pref.target_titles ?? []).join("\n"),
-        industries: (pref.industries ?? []).join("\n"),
-        preferredLocations: (pref.preferred_locations ?? []).join("\n"),
-        workModes: (pref.work_modes ?? []).join("\n"),
-        employmentTypes: (pref.employment_types ?? []).join("\n"),
-        salaryMin: pref.salary_min == null ? "" : String(pref.salary_min),
-        salaryCurrency: pref.salary_currency ?? "USD",
-        remoteOnly: pref.remote_only === true,
-        sponsorshipRequired: pref.sponsorship_required === true,
-        excludeKeywords: (pref.exclude_keywords ?? []).join("\n"),
-        preferredSources: (pref.preferred_sources ?? []).join("\n"),
-        notes: pref.notes ?? ""
-      });
-    }
+    const response = await fetch("/api/telegram/marine-opportunities", { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not load the marine pipeline.");
+    setCompanies(data.companies || []);
+    setContracts(data.contracts || []);
   }
 
   useEffect(() => {
-    ensureProjectBezosTelegramSession()
-      .then(() => load())
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not authenticate or load PROJECT BEZOS."));
+    ensureProjectBezosTelegramSession().then(load)
+      .catch(cause => setError(cause instanceof Error ? cause.message : "Could not authenticate Project Bezos."));
   }, []);
 
-  async function saveCandidate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy("candidate"); setError(""); setNotice("");
+  async function search() {
+    setBusy("search"); setError(""); setNotice(""); setResults([]);
     try {
-      let workHistory: unknown; let education: unknown;
-      try { workHistory = JSON.parse(candidateForm.workHistory || "[]"); education = JSON.parse(candidateForm.education || "[]"); }
-      catch { throw new Error("Work history and education must be valid JSON arrays."); }
-      if (!Array.isArray(workHistory) || !Array.isArray(education)) throw new Error("Work history and education must be JSON arrays.");
-      const response = await fetch("/api/telegram/candidate-profile", {
-        method: "PUT", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          candidate: {
-            ...candidateForm, skills: splitLines(candidateForm.skills), certifications: splitLines(candidateForm.certifications),
-            workHistory, education
-          },
-          preferences: {
-            ...preferencesForm, targetTitles: splitLines(preferencesForm.targetTitles), industries: splitLines(preferencesForm.industries),
-            preferredLocations: splitLines(preferencesForm.preferredLocations), workModes: splitLines(preferencesForm.workModes),
-            employmentTypes: splitLines(preferencesForm.employmentTypes), excludeKeywords: splitLines(preferencesForm.excludeKeywords),
-            preferredSources: splitLines(preferencesForm.preferredSources)
-          }
-        })
+      const response = await fetch("/api/telegram/marine-opportunities", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "search", mode, service, location, keywords })
       });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || "Could not save candidate information.");
-      setCandidateExists(true); setNotice("Candidate profile and job preferences saved. No applications have been submitted.");
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not save candidate information."); }
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Search failed.");
+      setResults(data.results || []); setQueryUsed(data.query || "");
+      setNotice((data.count || 0) + " web results found. These are research leads, not confirmed contracts or verified company invitations.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Marine search failed."); }
     finally { setBusy(""); }
   }
 
+  async function saveCompany(result: SearchResult) {
+    const name = (companyNames[result.url] || result.title.split(/\s[|–—-]\s/)[0]).trim();
+    setBusy("save:" + result.url); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/marine-opportunities", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save_company", companyName: name, website: new URL(result.url).origin, sourceUrl: result.url, summary: result.content, industry: service, location, query: queryUsed, contactPageUrl: /supplier|vendor|procurement|contact/i.test(result.url) ? result.url : "" })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not save company.");
+      await load(); setNotice(data.alreadySaved ? "This company is already in your prospect list." : "Company prospect saved for verification.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save company."); }
+    finally { setBusy(""); }
+  }
+
+  async function saveContract(result: SearchResult) {
+    const name = (companyNames[result.url] || "").trim();
+    if (!name) { setError("Enter the company or contracting authority name before saving this opportunity. Do not assume the publisher is the buyer."); return; }
+    setBusy("save:" + result.url); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/marine-opportunities", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "save_contract", companyName: name, title: result.title, sourceUrl: result.url, summary: result.content, service, location, query: queryUsed, sourceTitle: result.title })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not save contract lead.");
+      await load(); setNotice("Contract lead saved as new. Confirm the buyer, deadline, scope and tender status before qualifying it.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not save contract lead."); }
+    finally { setBusy(""); }
+  }
+
+  async function updateContract(item: Contract) {
+    setBusy("status:" + item.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/marine-opportunities", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id, status: contractStatuses[item.id] || item.status, qualificationNotes: contractNotes[item.id] ?? item.qualification_notes ?? "" })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not update contract lead.");
+      await load(); setNotice("Contract pipeline updated.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not update contract lead."); }
+    finally { setBusy(""); }
+  }
 
   return (
     <main className="tg-shell">
       <header className="tg-header">
-        <div className="tg-brand"><div className="tg-mark">PB</div><div><b>PROJECT BEZOS</b><span>Telegram workspace</span></div></div>
-        <div className="tg-actions"><a href="/mini-app/project-bezos/applications">Job applications</a></div>
+        <div className="tg-brand"><div className="tg-mark">PB</div><div><b>PROJECT BEZOS</b><span>Marine contract intelligence</span></div></div>
+        <span className="tg-note">Nigeria · Gulf of Guinea</span>
       </header>
-      <section className="tg-welcome"><p className="tg-eyebrow">PROJECT BEZOS</p><h1>Your job search, in one place.</h1><p>Set your candidate profile and preferences, discover relevant vacancies, and review tailored application drafts before anything is submitted.</p></section>
+      <section className="tg-welcome">
+        <p className="tg-eyebrow">MARINE BUSINESS DEVELOPMENT</p>
+        <h1>Find companies. Find contracts. Build your pipeline.</h1>
+        <p>Discover marine clients, procurement channels, tenders and subcontracting leads. Save evidence, qualify opportunities and prepare a human-reviewed approach.</p>
+      </section>
       {(error || notice) && <section className={error ? "tg-message tg-message-error" : "tg-message"} role={error ? "alert" : "status"}>{error || notice}<button onClick={() => { setError(""); setNotice(""); }} aria-label="Dismiss">×</button></section>}
 
       <section className="tg-panel">
-        <h2>{candidateExists ? "Candidate profile & job preferences" : "Create candidate profile & job preferences"}</h2>
-        <p className="tg-note">This profile is used only for job matching and application drafts. Only enter facts you can verify. These details are used to tailor job matches and draft applications; they do not authorize automatic submission.</p>
-        <form className="tg-form" onSubmit={saveCandidate}>
-          <h3>Candidate details</h3>
-          <label>Full legal / professional name<input maxLength={160} value={candidateForm.fullName} onChange={(e) => setCandidateForm({ ...candidateForm, fullName: e.target.value })} /></label>
-          <label>Professional title<input maxLength={200} value={candidateForm.professionalTitle} onChange={(e) => setCandidateForm({ ...candidateForm, professionalTitle: e.target.value })} placeholder="e.g. Licensed Pharmacist · AI / Automation" /></label>
-          <label>Application email<input type="email" maxLength={320} value={candidateForm.email} onChange={(e) => setCandidateForm({ ...candidateForm, email: e.target.value })} /></label>
-          <label>Phone<input maxLength={80} value={candidateForm.phone} onChange={(e) => setCandidateForm({ ...candidateForm, phone: e.target.value })} /></label>
-          <label>Current location<input maxLength={200} value={candidateForm.location} onChange={(e) => setCandidateForm({ ...candidateForm, location: e.target.value })} placeholder="City, country" /></label>
-          <label>Professional summary<textarea rows={4} maxLength={5000} value={candidateForm.professionalSummary} onChange={(e) => setCandidateForm({ ...candidateForm, professionalSummary: e.target.value })} /></label>
-          <label>Skills (one per line)<textarea rows={3} value={candidateForm.skills} onChange={(e) => setCandidateForm({ ...candidateForm, skills: e.target.value })} /></label>
-          <label>Work history (JSON array)<textarea rows={5} value={candidateForm.workHistory} onChange={(e) => setCandidateForm({ ...candidateForm, workHistory: e.target.value })} placeholder={'[{"role":"Role","employer":"Employer","startDate":"YYYY-MM","endDate":"YYYY-MM or Present","achievements":["Verified achievement"]}]'} /></label>
-          <label>Education (JSON array)<textarea rows={4} value={candidateForm.education} onChange={(e) => setCandidateForm({ ...candidateForm, education: e.target.value })} placeholder={'[{"qualification":"Degree","institution":"Institution","year":"YYYY"}]'} /></label>
-          <label>Licences / certifications (one per line)<textarea rows={3} value={candidateForm.certifications} onChange={(e) => setCandidateForm({ ...candidateForm, certifications: e.target.value })} /></label>
-          <label>Work authorization / visa status (optional)<input maxLength={500} value={candidateForm.workAuthorization} onChange={(e) => setCandidateForm({ ...candidateForm, workAuthorization: e.target.value })} /></label>
-          <label>Portfolio URL<input type="url" maxLength={500} value={candidateForm.portfolioUrl} onChange={(e) => setCandidateForm({ ...candidateForm, portfolioUrl: e.target.value })} placeholder="https://" /></label>
-          <label>LinkedIn URL<input type="url" maxLength={500} value={candidateForm.linkedinUrl} onChange={(e) => setCandidateForm({ ...candidateForm, linkedinUrl: e.target.value })} placeholder="https://" /></label>
-          <label>GitHub URL<input type="url" maxLength={500} value={candidateForm.githubUrl} onChange={(e) => setCandidateForm({ ...candidateForm, githubUrl: e.target.value })} placeholder="https://" /></label>
-          <h3>Job search preferences</h3>
-          <label>Target job titles (one per line)<textarea rows={3} value={preferencesForm.targetTitles} onChange={(e) => setPreferencesForm({ ...preferencesForm, targetTitles: e.target.value })} /></label>
-          <label>Industries (one per line)<textarea rows={3} value={preferencesForm.industries} onChange={(e) => setPreferencesForm({ ...preferencesForm, industries: e.target.value })} /></label>
-          <label>Preferred locations (one per line)<textarea rows={3} value={preferencesForm.preferredLocations} onChange={(e) => setPreferencesForm({ ...preferencesForm, preferredLocations: e.target.value })} /></label>
-          <label>Work modes (e.g. remote, hybrid, onsite)<input value={preferencesForm.workModes} onChange={(e) => setPreferencesForm({ ...preferencesForm, workModes: e.target.value })} /></label>
-          <label>Employment types (e.g. full-time, contract, part-time)<input value={preferencesForm.employmentTypes} onChange={(e) => setPreferencesForm({ ...preferencesForm, employmentTypes: e.target.value })} /></label>
-          <label>Minimum salary / compensation<input type="number" min="0" step="0.01" value={preferencesForm.salaryMin} onChange={(e) => setPreferencesForm({ ...preferencesForm, salaryMin: e.target.value })} /></label>
-          <label>Salary currency (3-letter code)<input maxLength={3} value={preferencesForm.salaryCurrency} onChange={(e) => setPreferencesForm({ ...preferencesForm, salaryCurrency: e.target.value.toUpperCase() })} /></label>
-          <label className="tg-check"><input type="checkbox" checked={preferencesForm.remoteOnly} onChange={(e) => setPreferencesForm({ ...preferencesForm, remoteOnly: e.target.checked })} /> Remote roles only</label>
-          <label className="tg-check"><input type="checkbox" checked={preferencesForm.sponsorshipRequired} onChange={(e) => setPreferencesForm({ ...preferencesForm, sponsorshipRequired: e.target.checked })} /> Visa sponsorship required</label>
-          <label>Exclude keywords (one per line)<textarea rows={2} value={preferencesForm.excludeKeywords} onChange={(e) => setPreferencesForm({ ...preferencesForm, excludeKeywords: e.target.value })} /></label>
-          <label>Preferred job sources (one per line)<textarea rows={2} value={preferencesForm.preferredSources} onChange={(e) => setPreferencesForm({ ...preferencesForm, preferredSources: e.target.value })} /></label>
-          <label>Additional preferences / constraints<textarea rows={3} maxLength={3000} value={preferencesForm.notes} onChange={(e) => setPreferencesForm({ ...preferencesForm, notes: e.target.value })} /></label>
-          <button className="tg-primary" disabled={!!busy}>{busy === "candidate" ? "Saving…" : "Save candidate profile & preferences"}</button>
-        </form>
+        <div className="tg-panel-head"><h2>Marine opportunity search</h2></div>
+        <div className="tg-tabs">
+          <button type="button" className={mode === "companies" ? "active" : ""} onClick={() => { setMode("companies"); setResults([]); }}>Find companies</button>
+          <button type="button" className={mode === "contracts" ? "active" : ""} onClick={() => { setMode("contracts"); setResults([]); }}>Find tenders & contracts</button>
+        </div>
+        <div className="tg-form">
+          <label>Marine service category
+            <select value={service} onChange={event => setService(event.target.value)}>
+              {services.map(item => <option key={item} value={item}>{item}</option>)}
+            </select>
+          </label>
+          <label>Target geography<input value={location} onChange={event => setLocation(event.target.value)} /></label>
+          <label>Additional search terms<input value={keywords} onChange={event => setKeywords(event.target.value)} placeholder="Ports, operators, locations, vessel type…" /></label>
+          <button className="tg-primary" type="button" disabled={!!busy || !service.trim() || !location.trim()} onClick={search}>{busy === "search" ? "Searching the web…" : mode === "companies" ? "Search marine companies" : "Search tenders and contracts"}</button>
+        </div>
+        <p className="tg-note">Search uses the server-side Tavily key. Search results are unverified. The app will not claim a tender is open unless the source page confirms it; check deadlines, buyer identity, scope and eligibility yourself.</p>
+        {queryUsed && <details className="tg-note"><summary>Search query used</summary><p>{queryUsed}</p></details>}
+        {results.map((result, index) => <article className="tg-result" key={result.url}>
+          <div className="tg-result-head"><b>{result.title}</b><small>Relevance {Math.round(result.score * 100)}%</small></div>
+          <p>{result.content || "No source excerpt supplied."}</p>
+          <a href={result.url} target="_blank" rel="noreferrer">Open original source</a>
+          {mode === "contracts" && <label className="tg-field">Buyer / contracting company (verify from source)
+            <input value={companyNames[result.url] ?? ""} onChange={event => setCompanyNames(old => ({ ...old, [result.url]: event.target.value }))} placeholder="Enter the company or authority name" />
+          </label>}
+          <button className="tg-small-action" type="button" disabled={!!busy} onClick={() => mode === "companies" ? saveCompany(result) : saveContract(result)}>
+            {busy === "save:" + result.url ? "Saving…" : mode === "companies" ? "Save company prospect" : "Save contract lead"}
+          </button>
+        </article>)}
+        {!results.length && <p className="tg-empty">Choose a service category and search. Results will appear here with their original source links.</p>}
       </section>
 
+      <section className="tg-panel">
+        <h2>Saved company prospects · {companies.length}</h2>
+        <p className="tg-note">Companies are saved as prospects until their official identity, services, supplier portal and procurement contact are verified.</p>
+        {companies.map(company => <article className="tg-pipeline-item" key={company.id}>
+          <b>{company.company_name}</b><span>{company.industry || "Marine services"} · {company.headquarters || "Location not confirmed"} · {statusLabel(company.research_status)}</span>
+          {company.description && <p>{company.description}</p>}
+          {company.website && <a href={company.website} target="_blank" rel="noreferrer">Company website</a>}
+          {(company.source_urls || []).map(url => <a key={url} href={url} target="_blank" rel="noreferrer">Research source</a>)}
+        </article>)}
+        {!companies.length && <p className="tg-empty">No companies saved yet.</p>}
+      </section>
+
+      <section className="tg-panel">
+        <h2>Contract pipeline · {contracts.length}</h2>
+        <p className="tg-note">Track each opportunity from discovery through qualification and proposal. A saved lead is not a confirmed contract award or invitation to bid.</p>
+        {contracts.map(item => <article className="tg-pipeline-item" key={item.id}>
+          <b>{item.title}</b><span>{item.company_name} · {item.service_category} · {statusLabel(item.contract_type)} · {item.location || "Location not supplied"}</span>
+          {item.summary && <p>{item.summary}</p>}
+          <a href={item.source_url} target="_blank" rel="noreferrer">Open evidence source</a>
+          <label className="tg-field">Pipeline status
+            <select value={contractStatuses[item.id] || item.status} onChange={event => setContractStatuses(old => ({ ...old, [item.id]: event.target.value }))}>
+              {statuses.map(status => <option key={status} value={status}>{statusLabel(status)}</option>)}
+            </select>
+          </label>
+          <label className="tg-field">Qualification notes<textarea rows={2} value={contractNotes[item.id] ?? item.qualification_notes ?? ""} onChange={event => setContractNotes(old => ({ ...old, [item.id]: event.target.value }))} placeholder="Scope fit, vendor requirements, deadline, budget, delivery capacity, risks…" /></label>
+          <button className="tg-small-action" type="button" disabled={!!busy} onClick={() => updateContract(item)}>{busy === "status:" + item.id ? "Saving…" : "Save pipeline update"}</button>
+        </article>)}
+        {!contracts.length && <p className="tg-empty">No contract leads saved yet. Search tenders and save relevant source pages.</p>}
+      </section>
+      <footer className="tg-footer">Project Bezos · Research leads only · No automatic bids, emails or contract submissions.</footer>
     </main>
   );
 }
