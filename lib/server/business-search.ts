@@ -17,9 +17,9 @@ function resultFrom(title: unknown, rawUrl: unknown, snippet: unknown): Discover
   if (typeof rawUrl !== "string") return null;
   const website = normalizeWebsite(rawUrl);
   if (!website) return null;
-  const name = typeof title === "string" ? title.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 200) : "";
+  const name = typeof title === "string" ? title.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) : "";
   if (!name) return null;
-  const description = typeof snippet === "string" ? snippet.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 1000) : "";
+  const description = typeof snippet === "string" ? snippet.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 1000) : "";
   return { name, website, snippet: description, sourceUrl: website };
 }
 
@@ -27,7 +27,7 @@ function uniqueResults(items: Array<DiscoveredBusiness | null>, limit: number): 
   const byDomain = new Map<string, DiscoveredBusiness>();
   for (const item of items) {
     if (!item) continue;
-    const domain = new URL(item.website).hostname.replace(/^www\\./, "").toLowerCase();
+    const domain = new URL(item.website).hostname.replace(/^www\./, "").toLowerCase();
     if (!byDomain.has(domain)) byDomain.set(domain, item);
     if (byDomain.size >= limit) break;
   }
@@ -38,7 +38,7 @@ function safeErrorMessage(error: unknown): string {
   if (!(error instanceof Error)) return "Unknown provider error.";
   // Axios-based SDK errors can expose the underlying socket/DNS code in the message.
   // Never serialize request config or headers because they may contain credentials.
-  const message = error.message.replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]").slice(0, 400);
+  const message = error.message.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").slice(0, 400);
   const cause = (error as Error & { cause?: unknown }).cause;
   if (cause instanceof Error && cause.message && !message.includes(cause.message)) {
     return (message + " (" + cause.message.slice(0, 160) + ")").slice(0, 500);
