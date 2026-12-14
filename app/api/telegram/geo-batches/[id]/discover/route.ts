@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { requireWorkspaceAccess } from "../../../../../../lib/server/workspace-auth";
+import { requireWorkspaceAccess, type AuthorizedWorkspace } from "../../../../../../lib/server/workspace-auth";
 import { inspectContactPage, normalizeWebsite } from "../../../../../../lib/server/project-bezos";
 import { searchBusinessesWithFallback } from "../../../../../../lib/server/business-search";
 
@@ -23,7 +23,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const requestId = randomUUID();
   let phase = "workspace_authentication";
   let batchId = "";
-  let accessContext: Awaited<ReturnType<typeof requireWorkspaceAccess>> extends { ok: true; context: infer T } ? T | null : never = null;
+  let accessContext: AuthorizedWorkspace | null = null;
 
   try {
     const access = await requireWorkspaceAccess(request, ["owner", "admin", "member"]);
