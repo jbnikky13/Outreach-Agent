@@ -1,5 +1,7 @@
 "use client";
 
+import { ensureProjectBezosTelegramSession } from "../telegram-session";
+
 import { useEffect, useState } from "react";
 
 type Batch = { id: string; region: string; country_name: string; industry: string; status: string; sample_limit: number };
@@ -43,7 +45,9 @@ export default function ProjectBezosDiscoveryPage() {
   }
 
   useEffect(() => {
-    load().catch(cause => setError(cause instanceof Error ? cause.message : "Load failed"));
+    ensureProjectBezosTelegramSession()
+      .then(() => load())
+      .catch(cause => setError(cause instanceof Error ? cause.message : "Could not authenticate or load discovery."));
   }, []);
 
   function valueFor(task: Task, field: FormField, index: number) {
