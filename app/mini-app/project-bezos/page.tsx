@@ -4,14 +4,6 @@ import { ensureProjectBezosTelegramSession } from "./telegram-session";
 
 import { useEffect, useState, type FormEvent } from "react";
 
-type Profile = {
-  id: string; name: string; sender_email: string; postal_address: string | null;
-  personnel_name: string | null; inquiry_message: string; address_source: string; is_default: boolean;
-};
-type Batch = {
-  id: string; country_code: string; country_name: string; region: string; city: string | null;
-  industry: string; sample_limit: number; status: string;
-};
 type CandidateForm = {
   fullName: string; professionalTitle: string; email: string; phone: string; location: string;
   professionalSummary: string; skills: string; workHistory: string; education: string;
@@ -23,9 +15,6 @@ type PreferencesForm = {
   sponsorshipRequired: boolean; excludeKeywords: string; preferredSources: string; notes: string;
 };
 
-const emptyProfile = { name: "", senderEmail: "", postalAddress: "", personnelName: "", inquiryMessage: "", isDefault: false };
-const emptyBatch = { countryCode: "US", countryName: "United States", region: "", city: "", industry: "", sampleLimit: 25, campaignId: "" };
-const emptyManualCompany = { companyName: "", website: "", industry: "", headquarters: "", description: "" };
 const emptyCandidate: CandidateForm = {
   fullName: "", professionalTitle: "", email: "", phone: "", location: "", professionalSummary: "",
   skills: "", workHistory: "[]", education: "[]", certifications: "", portfolioUrl: "",
@@ -43,7 +32,6 @@ export default function ProjectBezosPage() {
   const [candidateForm, setCandidateForm] = useState<CandidateForm>(emptyCandidate);
   const [preferencesForm, setPreferencesForm] = useState<PreferencesForm>(emptyPreferences);
   const [candidateExists, setCandidateExists] = useState(false);
-  const [candidateLoadError, setCandidateLoadError] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -57,7 +45,6 @@ export default function ProjectBezosPage() {
     try { payload = await response.json(); }
     catch { throw new Error("Candidate profile API returned an invalid response."); }
     if (!response.ok) throw new Error(payload.error || "Could not load your Project Bezos profile.");
-    setCandidateLoadError("");
     if (payload.candidate) {
       setCandidateExists(true);
       setCandidateForm({
@@ -143,7 +130,6 @@ export default function ProjectBezosPage() {
 
       <section className="tg-panel">
         <h2>{candidateExists ? "Candidate profile & job preferences" : "Create candidate profile & job preferences"}</h2>
-        {candidateLoadError && <p className="tg-note" role="status">Candidate profile storage is unavailable: {candidateLoadError} Contact profiles and geographic batches remain available. Retry after the staging database issue is resolved.</p>}
         <p className="tg-note">This is your job-application identity, separate from the reusable business contact profile above. Only enter facts you can verify. These details are used to tailor job matches and draft applications; they do not authorize automatic submission.</p>
         <form className="tg-form" onSubmit={saveCandidate}>
           <h3>Candidate details</h3>
@@ -174,7 +160,7 @@ export default function ProjectBezosPage() {
           <label>Exclude keywords (one per line)<textarea rows={2} value={preferencesForm.excludeKeywords} onChange={(e) => setPreferencesForm({ ...preferencesForm, excludeKeywords: e.target.value })} /></label>
           <label>Preferred job sources (one per line)<textarea rows={2} value={preferencesForm.preferredSources} onChange={(e) => setPreferencesForm({ ...preferencesForm, preferredSources: e.target.value })} /></label>
           <label>Additional preferences / constraints<textarea rows={3} maxLength={3000} value={preferencesForm.notes} onChange={(e) => setPreferencesForm({ ...preferencesForm, notes: e.target.value })} /></label>
-          <button className="tg-primary" disabled={!!busy || !!candidateLoadError}>{busy === "candidate" ? "Saving…" : "Save candidate profile & preferences"}</button>
+          <button className="tg-primary" disabled={!!busy}>{busy === "candidate" ? "Saving…" : "Save candidate profile & preferences"}</button>
         </form>
       </section>
 
