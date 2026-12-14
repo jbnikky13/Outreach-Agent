@@ -27,6 +27,20 @@ function appBaseUrl(request: Request): URL {
   return base;
 }
 
+/**
+ * Optional Telegram launch destination override. The webhook and bot token stay
+ * on Production while the Mini App can temporarily open an isolated Preview.
+ * APP_BASE_URL remains the canonical backend origin and rollback default.
+ */
+function miniAppBaseUrl(request: Request): URL {
+  const configured = process.env.TELEGRAM_MINI_APP_URL?.trim();
+  const base = new URL(configured || appBaseUrl(request).toString());
+  if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash || (base.pathname !== "/" && base.pathname !== "")) {
+    throw new Error("TELEGRAM_MINI_APP_URL must be an HTTPS origin without credentials, path, query or fragment.");
+  }
+  return base;
+}
+
 function required(name: string) {
   const value = process.env[name]?.trim();
   if (!value) throw new Error("Missing " + name);
@@ -151,7 +165,7 @@ export async function POST(request: Request) {
         await answer("The application changed before the edit request could be recorded.");
         return NextResponse.json({ ok: true });
       }
-      const miniAppUrl = new URL("/mini-app/project-bezos/applications?id=" + encodeURIComponent(applicationId), appBaseUrl(request)).toString();
+      const miniAppUrl = new URL("/mini-app/project-bezos/applications?id=" + encodeURIComponent(applicationId), miniAppBaseUrl(request)).toString();
       await answer("Edit requested. Open the Mini App to revise the draft.");
       await reply(callback.message.chat.id, "Edit requested for version " + version.version_no + ". Saving your edits creates a new version and invalidates this approval.", {
         inline_keyboard: [[{ text: "Open draft editor", web_app: { url: miniAppUrl } }]]
@@ -169,7 +183,7 @@ export async function POST(request: Request) {
     }
 
     if (/^\/start(?:\s|$)/i.test(text)) {
-      const miniAppUrl = new URL("/mini-app/project-bezos", appBaseUrl(request)).toString();
+      const miniAppUrl = new URL("/mini-app/project-bezos", miniAppBaseUrl(request)).toString();
       const commandResponse = await fetch("https://api.telegram.org/bot" + required("TELEGRAM_BOT_TOKEN") + "/setMyCommands", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -235,7 +249,7 @@ export async function POST(request: Request) {
     }
 
     if (text === "/help" || text === "/help@OutreachAgentz_bot") {
-      const miniAppUrl = new URL("/mini-app/project-bezos", appBaseUrl(request)).toString();
+      const miniAppUrl = new URL("/mini-app/project-bezos", miniAppBaseUrl(request)).toString();
       await reply(chatId, [
         "Project Bezos — job application workspace",
         "/start — open Project Bezos",
@@ -247,7 +261,7 @@ export async function POST(request: Request) {
     }
 
     if (text === "/jobs" || text === "/jobs@OutreachAgentz_bot") {
-      const jobsUrl = new URL("/mini-app/project-bezos/applications", appBaseUrl(request)).toString();
+      const jobsUrl = new URL("/mini-app/project-bezos/applications", miniAppBaseUrl(request)).toString();
       await reply(chatId, "Open Project Bezos to discover vacancies, review matches and manage application drafts.", {
         inline_keyboard: [[{ text: "Open job workspace", web_app: { url: jobsUrl } }]]
       });
