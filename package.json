@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "latest",
-    "@tavily/core": "^1.1.0",
     "lucide-react": "latest",
     "next": "latest",
     "react": "latest",
