@@ -1,6 +1,7 @@
 "use client";
 
 import { ensureProjectBezosTelegramSession } from "./telegram-session";
+import { buildMarineContactDraft } from "../../../lib/project-bezos/contact-form-draft";
 import { useEffect, useState } from "react";
 
 type SearchResult = { title: string; url: string; content: string; score: number };
@@ -12,22 +13,7 @@ const emptyProfile: Profile = { businessName:"", contactName:"", email:"", phone
 const services = ["Offshore support vessel charter","Tugboats and barges","Marine logistics and crew transfer","Ship chandling and marine supplies","Port and terminal support","Vessel maintenance and repair","Mooring and towing","Diving and subsea support","Marine equipment procurement","Crew supply and manning","Waste management and environmental services","General marine support"];
 const statuses = ["new","monitoring","qualified","not_qualified","proposal_preparing","submitted","won","lost","closed"];
 const statusLabel = (value:string) => value.replace(/_/g," ").replace(/\\b\\w/g,c=>c.toUpperCase());
-const makeMessage = (company:string,p:Profile) => {
-  const serviceText = p.services.trim() || "[ADD ONLY THE MARINE SERVICES YOU CAN DELIVER OR ARRANGE]";
-  const areaText = p.operatingArea.trim() || "[ADD VERIFIED OPERATING LOCATIONS]";
-  const sender = p.contactName.trim() || "[YOUR NAME]";
-  const business = p.businessName.trim() || "[YOUR BUSINESS NAME]";
-  const notes = p.capabilityNotes.trim();
-  return "Hello " + company + " Procurement / Marine Operations Team,\\n\\n" +
-    "I am contacting you on behalf of " + business + " to enquire about your supplier registration process and potential opportunities to support your marine operations.\\n\\n" +
-    "Services we can discuss: " + serviceText + ".\\n" +
-    "Operating coverage: " + areaText + "." +
-    (notes ? "\\nAdditional verified capability details: " + notes + "." : "") +
-    "\\n\\nCould you please direct us to the appropriate procurement or vendor-registration contact and advise how prospective marine service providers can be considered for upcoming requirements?\\n\\n" +
-    "Kind regards,\\n" + sender + "\\n" + business +
-    (p.email.trim() ? "\\n" + p.email.trim() : "\\n[YOUR BUSINESS EMAIL]") +
-    (p.phone.trim() ? "\\n" + p.phone.trim() : "\\n[YOUR BUSINESS PHONE]");
-};
+
 
 export default function ProjectBezosMarinePage() {
   const [mode,setMode] = useState<"companies"|"contracts">("companies");
@@ -122,9 +108,8 @@ export default function ProjectBezosMarinePage() {
     const formUrl=(formUrls[company.id] || company.contact_page_url || "").trim();
     if(!/^https:\\/\\//i.test(formUrl)) {setError("Enter the company's verified HTTPS contact or supplier form URL first.");return;}
     if(!profile.businessName.trim() || !profile.contactName.trim()) {setError("Complete your business name and contact name in the Business profile before preparing a contact form.");return;}
-    const subject="Marine services enquiry and supplier registration — "+company.company_name;
-    const message=makeMessage(company.company_name,profile);
-    const values={full_name:profile.contactName,business_name:profile.businessName,email:profile.email,phone:profile.phone,subject,message,services:profile.services,operating_area:profile.operatingArea,capability_notes:profile.capabilityNotes};
+    const draft=buildMarineContactDraft(company.company_name,profile);
+    const values=draft.values;
     const hints=[
       {field:"Your name / Contact name",valueKey:"full_name",confidence:"high"},
       {field:"Company / Organisation",valueKey:"business_name",confidence:"high"},
