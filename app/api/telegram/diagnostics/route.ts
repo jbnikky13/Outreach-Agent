@@ -13,7 +13,7 @@ function matches(left: string, right: string) {
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const supplied = url.searchParams.get("key") ?? "";
-  const expected = process.env.TELEGRAM_DIAGNOSTICS_KEY ?? "";
+  const expected = process.env.TELEGRAM_DIAGNOSTICS_ACCESS ?? "";
   if (expected.length < 32 || !matches(supplied, expected)) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
