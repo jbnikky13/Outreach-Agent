@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   const access = await requireWorkspaceAccess(request);
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   const { data, error } = await access.context.supabase.from("job_applications")
-    .select("id,status,current_version,approved_version_hash,created_at,updated_at,job_opportunities(id,title,company_name,source_url,application_url,match_score),application_versions(id,version_no,content,content_hash,status,created_at)")
+    .select("id,status,current_version,approved_version_hash,created_at,updated_at,job_opportunities(id,title,company_name,source_url,application_url,match_score),application_versions!application_versions_application_id_fkey(id,version_no,content,content_hash,status,created_at)")
     .eq("workspace_id", access.context.workspaceId)
     .order("updated_at", { ascending: false }).limit(50);
   if (error) return NextResponse.json({ error: "Could not load application drafts." }, { status: 500 });
