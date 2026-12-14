@@ -50,9 +50,11 @@ async function searchTavily(query: string, limit: number): Promise<DiscoveredBus
   if (!key) throw new Error("Tavily is not configured.");
   const payload = await requestJson("https://api.tavily.com/search", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Authorization": "Bearer " + key,
+      "Content-Type": "application/json"
+    },
     body: JSON.stringify({
-      api_key: key,
       query,
       topic: "general",
       search_depth: "basic",
