@@ -34,16 +34,19 @@ export async function GET(request: Request) {
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   const { supabase, workspaceId } = access.context;
   const url = new URL(request.url);
-  const [companies, contracts] = await Promise.all([
+  const [companies, contracts, contactForms] = await Promise.all([
     supabase.from("company_research")
       .select("id,company_name,website,industry,headquarters,description,contact_email,contact_page_url,source_urls,research_status,research_query,created_at")
       .eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(100),
     supabase.from("marine_contract_opportunities")
       .select("id,company_name,title,service_category,contract_type,location,summary,source_url,source_domain,published_at,deadline_at,status,qualification_notes,evidence,created_at")
+      .eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(100),
+    supabase.from("contact_form_tasks")
+      .select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at")
       .eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(100)
   ]);
-  if (companies.error || contracts.error) return NextResponse.json({ error: "Could not load the marine pipeline. Confirm the marine contract migration has been applied." }, { status: 500 });
-  return NextResponse.json({ companies: companies.data ?? [], contracts: contracts.data ?? [] }, { headers: { "Cache-Control": "no-store" } });
+  if (companies.error || contracts.error || contactForms.error) return NextResponse.json({ error: "Could not load the marine pipeline or contact-form drafts. Confirm the staging schema is ready." }, { status: 500 });
+  return NextResponse.json({ companies: companies.data ?? [], contracts: contracts.data ?? [], contactForms: contactForms.data ?? [] }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request) {
@@ -65,6 +68,35 @@ export async function POST(request: Request) {
         entity_id: null, metadata: { mode, service, location, result_count: results.length }
       });
       return NextResponse.json({ mode, query, results, count: results.length, source: "Tavily", note: "Search results are leads, not confirmed open contracts or verified procurement invitations. Open the source and confirm details before qualifying." });
+    }
+    if (action === "prepare_contact_form") {
+      const companyId = clean(body?.companyResearchId, 64);
+      const formUrl = publicHttps(body?.formUrl);
+      const purpose = clean(body?.purpose, 1000);
+      if (!/^[0-9a-f-]{36}$/i.test(companyId) || !formUrl || !purpose) {
+        return NextResponse.json({ error: "Select a saved company, enter its verified HTTPS contact form URL, and provide the outreach purpose." }, { status: 400 });
+      }
+      const { data: company } = await supabase.from("company_research")
+        .select("id,company_name").eq("id", companyId).eq("workspace_id", workspaceId).maybeSingle();
+      if (!company) return NextResponse.json({ error: "That company is not in your workspace prospect list." }, { status: 404 });
+      const rawValues = body?.proposedValues && typeof body.proposedValues === "object" && !Array.isArray(body.proposedValues) ? body.proposedValues : {};
+      const proposedValues = Object.fromEntries(Object.entries(rawValues).slice(0, 30).map(([key, value]) => [
+        clean(key, 80), clean(value, 5000)
+      ]).filter(([key, value]) => key && value));
+      const fieldHints = Array.isArray(body?.fieldHints) ? body.fieldHints.slice(0, 30).map((item: any) => ({
+        field: clean(item?.field, 120), valueKey: clean(item?.valueKey, 80), confidence: item?.confidence === "high" || item?.confidence === "medium" ? item.confidence : "low"
+      })).filter((item: any) => item.field && item.valueKey) : [];
+      const { data, error } = await supabase.from("contact_form_tasks").insert({
+        workspace_id: workspaceId, company_research_id: companyId, form_url: formUrl,
+        purpose, proposed_values: proposedValues, field_hints: fieldHints,
+        status: "needs_review", created_by: user.id
+      }).select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at").single();
+      if (error || !data) {
+        console.error("Project Bezos contact form draft save failed", error);
+        return NextResponse.json({ error: "Could not save the contact-form draft." }, { status: 500 });
+      }
+      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.contact_form_draft_created", entity_type: "contact_form_task", entity_id: data.id, metadata: { company_research_id: companyId } });
+      return NextResponse.json({ contactForm: data });
     }
     if (action === "save_company") {
       const name = clean(body?.companyName, 240);
@@ -122,6 +154,24 @@ export async function PATCH(request: Request) {
   const { supabase, workspaceId, user } = access.context;
   try {
     const body = await request.json();
+    if (body?.action === "update_contact_form") {
+      const formId = clean(body?.id, 64);
+      const status = clean(body?.status, 40);
+      if (!/^[0-9a-f-]{36}$/i.test(formId) || !["needs_review", "approved_for_manual_entry", "blocked", "cancelled"].includes(status)) {
+        return NextResponse.json({ error: "A valid contact-form draft and review status are required." }, { status: 400 });
+      }
+      const rawValues = body?.proposedValues && typeof body.proposedValues === "object" && !Array.isArray(body.proposedValues) ? body.proposedValues : {};
+      const proposedValues = Object.fromEntries(Object.entries(rawValues).slice(0, 30).map(([key, value]) => [
+        clean(key, 80), clean(value, 5000)
+      ]).filter(([key, value]) => key && value));
+      const { data, error } = await supabase.from("contact_form_tasks")
+        .update({ status, proposed_values: proposedValues, updated_at: new Date().toISOString() })
+        .eq("id", formId).eq("workspace_id", workspaceId)
+        .select("id,status,proposed_values").maybeSingle();
+      if (error || !data) return NextResponse.json({ error: "Could not update the contact-form draft." }, { status: 500 });
+      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.contact_form_draft_updated", entity_type: "contact_form_task", entity_id: formId, metadata: { status } });
+      return NextResponse.json({ contactForm: data });
+    }
     const id = clean(body?.id, 64);
     const status = clean(body?.status, 40);
     const notes = clean(body?.qualificationNotes, 4000);
