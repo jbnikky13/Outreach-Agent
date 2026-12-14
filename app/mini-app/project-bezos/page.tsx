@@ -10,14 +10,14 @@ type Contract = { id: string; company_name: string; title: string; service_categ
 type ContactForm = { id: string; company_research_id: string; form_url: string; purpose: string; proposed_values: Record<string,string>; field_hints: {field:string;valueKey:string;confidence:string}[]; status: string; created_at: string };
 type Profile = { businessName:string; contactName:string; email:string; phone:string; services:string; operatingArea:string; capabilityNotes:string };
 const emptyProfile: Profile = { businessName:"", contactName:"", email:"", phone:"", services:"", operatingArea:"", capabilityNotes:"" };
-const services = ["Offshore support vessel charter","Tugboats and barges","Marine logistics and crew transfer","Ship chandling and marine supplies","Port and terminal support","Vessel maintenance and repair","Mooring and towing","Diving and subsea support","Marine equipment procurement","Crew supply and manning","Waste management and environmental services","General marine support"];
+const services = ["All marine services","Offshore support vessel charter","Tugboats and barges","Marine logistics and crew transfer","Ship chandling and marine supplies","Port and terminal support","Vessel maintenance and repair","Mooring and towing","Diving and subsea support","Marine equipment procurement","Crew supply and manning","Waste management and environmental services","General marine support"];
 const statuses = ["new","monitoring","qualified","not_qualified","proposal_preparing","submitted","won","lost","closed"];
 const statusLabel = (value:string) => value.replace(/_/g," ").replace(/\\b\\w/g,c=>c.toUpperCase());
 
 
 export default function ProjectBezosMarinePage() {
   const [mode,setMode] = useState<"companies"|"contracts">("companies");
-  const [service,setService] = useState("Offshore support vessel charter");
+  const [service,setService] = useState("All marine services");
   const [location,setLocation] = useState("Nigeria and Gulf of Guinea");
   const [keywords,setKeywords] = useState("Port Harcourt, Rivers State, Lagos, Bonny, Onne");
   const [results,setResults] = useState<SearchResult[]>([]);
