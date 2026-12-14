@@ -204,7 +204,7 @@ export default function ProjectBezosPage() {
     <main className="tg-shell">
       <header className="tg-header">
         <div className="tg-brand"><div className="tg-mark">PB</div><div><b>PROJECT BEZOS</b><span>Telegram workspace</span></div></div>
-        <div className="tg-actions"><a href="/mini-app/project-bezos/applications">Job applications</a><a href="/mini-app/project-bezos/discovery">Business discovery</a><button className="tg-logout" onClick={() => window.location.assign("/mini-app")}>Back</button></div>
+        <div className="tg-actions"><a href="/mini-app/project-bezos/applications">Job applications</a><a href="/mini-app/project-bezos/discovery">Business discovery</a></div>
       </header>
       <section className="tg-welcome"><p className="tg-eyebrow">OUTREACH AGENT · PROJECT BEZOS</p><h1>Prepare outreach by region.</h1><p>Manage reusable sender details and create small, focused geographic batches.</p></section>
       {(error || notice) && <section className={error ? "tg-message tg-message-error" : "tg-message"} role={error ? "alert" : "status"}>{error || notice}<button onClick={() => { setError(""); setNotice(""); }} aria-label="Dismiss">×</button></section>}

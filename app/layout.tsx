@@ -3,8 +3,8 @@ import Script from "next/script";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Outreach Agent",
-  description: "AI-assisted email outreach with human approval before sending."
+  title: "Project Bezos",
+  description: "Project Bezos — business discovery, job applications and human-reviewed outreach workflows."
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
