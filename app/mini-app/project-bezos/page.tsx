@@ -106,7 +106,7 @@ export default function ProjectBezosMarinePage() {
 
   async function prepareContactForm(company:Company) {
     const formUrl=(formUrls[company.id] || company.contact_page_url || "").trim();
-    if(!/^https:\\/\\//i.test(formUrl)) {setError("Enter the company's verified HTTPS contact or supplier form URL first.");return;}
+    if(!/^https:\/\//i.test(formUrl)) {setError("Enter the company's verified HTTPS contact or supplier form URL first.");return;}
     if(!profile.businessName.trim() || !profile.contactName.trim()) {setError("Complete your business name and contact name in the Business profile before preparing a contact form.");return;}
     const draft=buildMarineContactDraft(company.company_name,profile);
     const values=draft.values;
