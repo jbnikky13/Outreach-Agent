@@ -54,9 +54,16 @@ export async function POST(request: Request) {
     }
 
     const preferred = Array.isArray(preferences.preferred_sources)
-      ? preferences.preferred_sources.map((value: string) => value.toLowerCase()) : [];
-    const useRemotive = !preferred.length || preferred.some((value: string) => value.includes("remotive"));
-    const useArbeitnow = !preferred.length || preferred.some((value: string) => value.includes("arbeitnow"));
+      ? preferences.preferred_sources.map((value: string) => value.trim().toLowerCase()).filter(Boolean) : [];
+    // Older profiles defaulted to "company career pages", which is a source
+    // category rather than a provider supported by this free-feed workflow.
+    // Treat generic/legacy source choices as both enabled public feeds so a
+    // previously saved profile never disables every provider by accident.
+    const useBothFeeds = !preferred.length || preferred.some((value: string) =>
+      ["company career pages", "career pages", "company websites", "all", "all sources", "job boards"].includes(value)
+    );
+    const useRemotive = useBothFeeds || preferred.some((value: string) => value.includes("remotive"));
+    const useArbeitnow = useBothFeeds || preferred.some((value: string) => value.includes("arbeitnow"));
     const providerSpecs = [
       ...(useRemotive ? [{ key: "remotive", url: "https://remotive.com/api/remote-jobs?limit=500", name: "Remotive", normalize: normalizeRemotive }] : []),
       ...(useArbeitnow ? [{ key: "arbeitnow", url: "https://www.arbeitnow.com/api/job-board-api?page=1", name: "Arbeitnow", normalize: normalizeArbeitnow }] : [])
