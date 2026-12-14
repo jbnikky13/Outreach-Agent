@@ -1,3 +1,4 @@
+// @ts-nocheck -- Node VM test harness uses deliberately lightweight browser-control mocks.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
