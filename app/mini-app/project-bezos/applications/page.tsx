@@ -1,5 +1,7 @@
 "use client";
 
+import { ensureProjectBezosTelegramSession } from "../telegram-session";
+
 import { useEffect, useMemo, useState } from "react";
 
 type Opportunity = {
@@ -55,7 +57,7 @@ export default function ProjectBezosApplicationsPage() {
     if (requested && appData.applications?.some((item: Application) => item.id === requested)) setSelectedId(requested);
   }
 
-  useEffect(() => { load().catch(cause => setError(cause instanceof Error ? cause.message : "Load failed")); }, []);
+  useEffect(() => {\n    ensureProjectBezosTelegramSession()\n      .then(() => load())\n      .catch(cause => setError(cause instanceof Error ? cause.message : "Could not authenticate or load applications."));\n  }, []);
 
   useEffect(() => {
     if (!selected || !currentVersion) return;
