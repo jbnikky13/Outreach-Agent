@@ -21,11 +21,42 @@ export async function GET(request: Request) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) return NextResponse.json({ error: "Telegram bot token is not configured." }, { status: 503 });
 
-  const api = async (method: string) => {
-    const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, { cache: "no-store" });
+  const api = async (method: string, body?: Record<string, unknown>) => {
+    const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+      method: body ? "POST" : "GET", cache: "no-store",
+      ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {})
+    });
     const body = await response.json().catch(() => ({}));
     return { httpStatus: response.status, ...(body && typeof body === "object" ? body : {}) };
   };
+
+  const action = url.searchParams.get("action");
+  let repair: Record<string, unknown> | null = null;
+  if (action === "repair") {
+    const base = process.env.APP_BASE_URL?.trim();
+    const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
+    if (!base || !webhookSecret || webhookSecret.length < 32) {
+      return NextResponse.json({ error: "Production app URL or Telegram webhook secret is not configured." }, { status: 503 });
+    }
+    const baseUrl = new URL(base);
+    if (baseUrl.protocol !== "https:") return NextResponse.json({ error: "APP_BASE_URL must use HTTPS." }, { status: 503 });
+    const webhookUrl = new URL("/api/telegram/webhook", baseUrl).toString();
+    const miniAppUrl = new URL("/mini-app/project-bezos", baseUrl).toString();
+    const [webhookSet, menuSet, commandsSet] = await Promise.all([
+      api("setWebhook", { url: webhookUrl, secret_token: webhookSecret, allowed_updates: ["message", "callback_query"], drop_pending_updates: false }),
+      api("setChatMenuButton", { menu_button: { type: "web_app", text: "Project Bezos", web_app: { url: miniAppUrl } } }),
+      api("setMyCommands", { commands: [
+        { command: "start", description: "Open Project Bezos" },
+        { command: "jobs", description: "Open job discovery and applications" },
+        { command: "help", description: "Show Project Bezos commands" }
+      ] })
+    ]);
+    repair = { webhook: webhookSet, menuButton: menuSet, commands: commandsSet };
+    const allOk = [webhookSet, menuSet, commandsSet].every((result) => (result as { ok?: boolean }).ok === true);
+    if (!allOk) {
+      return NextResponse.json({ repair, error: "Telegram rejected one or more configuration updates." }, { status: 502 });
+    }
+  }
 
   const [identity, webhook, menu] = await Promise.all([
     api("getMe"),
@@ -39,6 +70,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     checkedAt: new Date().toISOString(),
+    ...(repair ? { repair } : {}),
     deployment: {
       vercelUrl: process.env.VERCEL_URL ?? null,
       appBaseUrl: process.env.APP_BASE_URL ?? null
