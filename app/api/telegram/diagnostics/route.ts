@@ -26,8 +26,8 @@ export async function GET(request: Request) {
       method: body ? "POST" : "GET", cache: "no-store",
       ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {})
     });
-    const body = await response.json().catch(() => ({}));
-    return { httpStatus: response.status, ...(body && typeof body === "object" ? body : {}) };
+    const payload = await response.json().catch(() => ({}));
+    return { httpStatus: response.status, ...(payload && typeof payload === "object" ? payload : {}) };
   };
 
   const action = url.searchParams.get("action");
