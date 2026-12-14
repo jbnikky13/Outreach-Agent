@@ -72,13 +72,16 @@ export async function POST(request: Request) {
       const sourceUrl = publicHttps(body?.sourceUrl);
       if (!name || !sourceUrl) return NextResponse.json({ error: "A company name and public HTTPS source URL are required." }, { status: 400 });
       const domain = domainOf(website || sourceUrl);
-      const { data: existing } = await supabase.from("company_research").select("id")
-        .eq("workspace_id", workspaceId).eq("normalized_domain", domain).maybeSingle();
+      const lookup = supabase.from("company_research").select("id").eq("workspace_id", workspaceId);
+      const { data: existing } = website
+        ? await lookup.eq("normalized_domain", domain).maybeSingle()
+        : await lookup.contains("source_urls", [sourceUrl]).maybeSingle();
       if (existing?.id) return NextResponse.json({ company: existing, alreadySaved: true });
       const { data, error } = await supabase.from("company_research").insert({
         workspace_id: workspaceId, company_name: name, website: website || null,
         normalized_domain: domain || null, industry: clean(body?.industry, 180) || "Marine services",
         headquarters: clean(body?.location, 180) || null, description: clean(body?.summary, 5000) || null,
+        contact_page_url: publicHttps(body?.contactPageUrl),
         source_urls: [sourceUrl], research_query: clean(body?.query, 1000) || null,
         contact_channels: { procurement_page: publicHttps(body?.contactPageUrl) || null },
         research_status: "needs_review", last_discovered_at: new Date().toISOString(), created_by: user.id
