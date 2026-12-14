@@ -50,9 +50,9 @@ import { buildMarineContactDraft } from "../lib/project-bezos/contact-form-draft
 test("marine contact form drafts expose missing facts instead of inventing capabilities", () => {
   const draft = buildMarineContactDraft("Example Offshore", { businessName: "MarineCo", contactName: "A Person" });
   assert.match(draft.subject, /Example Offshore/);
-  assert.match(draft.message, /\\[ADD ONLY THE MARINE SERVICES YOU CAN DELIVER OR ARRANGE\\]/);
-  assert.match(draft.message, /\\[ADD VERIFIED OPERATING LOCATIONS\\]/);
-  assert.match(draft.message, /\\[YOUR BUSINESS EMAIL\\]/);
+  assert.match(draft.message, /\[ADD ONLY THE MARINE SERVICES YOU CAN DELIVER OR ARRANGE\]/);
+  assert.match(draft.message, /\[ADD VERIFIED OPERATING LOCATIONS\]/);
+  assert.match(draft.message, /\[YOUR BUSINESS EMAIL\]/);
   assert.doesNotMatch(draft.message, /owns a vessel|certified operator|has a fleet/i);
 });
 
