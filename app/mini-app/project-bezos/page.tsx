@@ -82,7 +82,8 @@ export default function ProjectBezosMarinePage() {
   }
 
   async function saveCompany(result:SearchResult) {
-    const name=(companyNames[result.url] || result.title.split(/\\s[|–—-]\\s/)[0]).trim();
+    const name=(companyNames[result.url] || "").trim();
+    if(!name) {setError("Confirm the actual company name from its official website before saving this prospect.");return;}
     setBusy("save:"+result.url);setError("");setNotice("");
     try {
       const response=await fetch("/api/telegram/marine-opportunities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save_company",companyName:name,website:companyWebsites[result.url]||"",sourceUrl:result.url,summary:result.content,industry:service,location,query:queryUsed,contactPageUrl:contactPages[result.url]||""})});
@@ -190,6 +191,7 @@ export default function ProjectBezosMarinePage() {
       {results.map(result=><article className="tg-result" key={result.url}>
         <div className="tg-result-head"><b>{result.title}</b><small>Relevance {Math.round(result.score*100)}%</small></div><p>{result.content||"No source excerpt supplied."}</p><a href={result.url} target="_blank" rel="noreferrer">Open original source</a>
         {mode==="contracts"?<label className="tg-field">Buyer / contracting company<input value={companyNames[result.url]??""} onChange={e=>setCompanyNames(old=>({...old,[result.url]:e.target.value}))} placeholder="Confirm the buyer from the source"/></label>:<>
+          <label className="tg-field">Company name (confirm from official website)<input value={companyNames[result.url]??""} onChange={e=>setCompanyNames(old=>({...old,[result.url]:e.target.value}))} placeholder="Enter the actual company name"/></label>
           <label className="tg-field">Official company website (optional)<input type="url" value={companyWebsites[result.url]??""} onChange={e=>setCompanyWebsites(old=>({...old,[result.url]:e.target.value}))} placeholder="https://company.com"/></label>
           <label className="tg-field">Official contact / supplier form URL<input type="url" value={contactPages[result.url]??""} onChange={e=>setContactPages(old=>({...old,[result.url]:e.target.value}))} placeholder="https://company.com/contact"/></label>
         </>}
