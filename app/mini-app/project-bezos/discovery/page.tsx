@@ -22,7 +22,6 @@ export default function ProjectBezosDiscoveryPage() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [searchInfo, setSearchInfo] = useState<{ provider: string; attempted: string[] } | null>(null);
 
   async function load() {
     const responses = await Promise.all([
@@ -76,7 +75,6 @@ export default function ProjectBezosDiscoveryPage() {
       await load();
       const provider = typeof data.searchProvider === "string" ? data.searchProvider : "unknown";
       const attempted = Array.isArray(data.attemptedProviders) ? data.attemptedProviders.filter((value: unknown): value is string => typeof value === "string") : [];
-      setSearchInfo({ provider, attempted });
       setNotice("Found and saved " + data.count + " businesses for " + batch.region + ". Search provider: " + provider + (attempted.length ? " (attempted: " + attempted.join(" → ") + ")." : "."));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Discovery failed");
@@ -129,7 +127,7 @@ export default function ProjectBezosDiscoveryPage() {
       {(error || notice) && <section className={error ? "tg-message tg-message-error" : "tg-message"} role={error ? "alert" : "status"}>{error || notice}</section>}
       <section className="tg-panel">
         <h2>Geographic batches</h2>
-        <p className="tg-note">Each search is limited to the batch sample size. Search tries Tavily first when configured, then Serper when configured, and finally the free DuckDuckGo fallback. Results are unverified leads and must be reviewed. The provider used is shown after each search.</p>
+        <p className="tg-note">Business discovery uses Tavily through its official Node.js SDK. If configured, Serper is the optional secondary provider. Unstable DuckDuckGo HTML scraping is disabled. Results are unverified leads and must be reviewed.</p>
         {batches.map(batch => <div className="tg-list-row" key={batch.id}>
           <div><b>{batch.industry} · {batch.region}, {batch.country_name}</b><span>Limit {batch.sample_limit} · {batch.status}</span></div>
           <button className="tg-small-action" disabled={!!busy || batch.status === "researching"} onClick={() => discover(batch)}>{busy === batch.id ? "Searching…" : "Discover businesses"}</button>
