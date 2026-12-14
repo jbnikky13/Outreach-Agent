@@ -141,6 +141,24 @@ export default function ProjectBezosApplicationsPage() {
     finally { setBusy(""); }
   }
 
+  async function regenerateSection(target: "coverLetter" | "answer", index?: number) {
+    if (!selected) return;
+    setBusy(target === "coverLetter" ? "regen-cover" : "regen-answer:" + index);
+    setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/telegram/job-applications/" + selected.id + "/regenerate", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target, index })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not regenerate this section.");
+      if (target === "coverLetter") setCoverLetter(data.text);
+      else setFormAnswers(previous => previous.map((item, i) => i === index ? { ...item, answer: data.text, confidence: "medium" } : item));
+      setNotice("Only this section was regenerated. Review it and save edits to create a new version.");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Regeneration failed."); }
+    finally { setBusy(""); }
+  }
+
   async function approve() {
     if (!selected || !currentVersion) return;
     if (!window.confirm("Approve version " + currentVersion.version_no + " exactly as shown? This authorizes preparation of a form-fill handoff, but will not submit the application.")) return;
@@ -243,6 +261,7 @@ export default function ProjectBezosApplicationsPage() {
         <h2>Review application · version {currentVersion.version_no}</h2>
         <p className="tg-note">Every edit creates a new immutable version and invalidates any previous approval. Review all facts, attachments and answers before approving.</p>
         <label>Cover letter<textarea rows={12} value={coverLetter} onChange={event => setCoverLetter(event.target.value)} disabled={selected.status === "submitted"} /></label>
+        <button type="button" className="tg-small-action" disabled={!!busy} onClick={() => regenerateSection("coverLetter")}>{busy === "regen-cover" ? "Regenerating…" : "Regenerate cover letter only"}</button>
         <label>Email subject<input value={emailSubject} onChange={event => setEmailSubject(event.target.value)} /></label>
         <label>Email body<textarea rows={8} value={emailBody} onChange={event => setEmailBody(event.target.value)} /></label>
         <section className="tg-review-task">
@@ -253,6 +272,7 @@ export default function ProjectBezosApplicationsPage() {
             <label>Answer<textarea rows={4} value={item.answer ?? ""} onChange={event => setFormAnswers(previous => previous.map((answer, i) => i === index ? { ...answer, answer: event.target.value, confidence: "medium" } : answer))} /></label>
             <label>Factual basis<textarea rows={2} value={item.basis ?? ""} onChange={event => setFormAnswers(previous => previous.map((answer, i) => i === index ? { ...answer, basis: event.target.value } : answer))} /></label>
             <span className="tg-note">Confidence: {item.confidence || "not specified"}</span>
+            <button type="button" className="tg-small-action" disabled={!!busy || !item.question?.trim()} onClick={() => regenerateSection("answer", index)}>{busy === "regen-answer:" + index ? "Regenerating…" : "Regenerate this answer only"}</button>
           </div>)}
           <button type="button" className="tg-small-action" onClick={() => setFormAnswers(previous => [...previous, { question: "", answer: "", basis: "", confidence: "missing" }])}>Add application question</button>
         </section>
