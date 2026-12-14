@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Project Bezos",
-  description: "Project Bezos — business discovery, job applications and human-reviewed outreach workflows."
+  description: "Project Bezos — job discovery, matching and human-reviewed applications."
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

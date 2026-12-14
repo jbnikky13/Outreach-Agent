@@ -83,7 +83,7 @@ export async function POST(request: Request) {
       .maybeSingle();
 
     if (accountError || !account) {
-      return reject("Your Telegram account is not linked to an Outreach Agent workspace. Contact your workspace administrator.", 403);
+      return reject("Your Telegram account is not linked to a Project Bezos workspace. Contact your workspace administrator.", 403);
     }
 
     const { data: membership, error: membershipError } = await supabase
@@ -98,7 +98,7 @@ export async function POST(request: Request) {
     }
 
     const { data: authUser, error: authUserError } = await supabase.auth.admin.getUserById(account.user_id);
-    if (authUserError || !authUser.user) return reject("The linked Outreach Agent account is unavailable.", 403);
+    if (authUserError || !authUser.user) return reject("The linked Project Bezos account is unavailable.", 403);
 
     const rawSessionToken = randomBytes(32).toString("base64url");
     const sessionHash = createHash("sha256").update(rawSessionToken).digest("hex");

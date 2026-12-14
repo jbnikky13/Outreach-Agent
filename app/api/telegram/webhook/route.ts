@@ -178,6 +178,16 @@ export async function POST(request: Request) {
           { command: "help", description: "Show Project Bezos commands" }
         ] })
       });
+      // Replace any previously configured legacy Telegram menu button. Updating
+      // commands alone does not change the persistent Mini App launch button.
+      await fetch("https://api.telegram.org/bot" + required("TELEGRAM_BOT_TOKEN") + "/setChatMenuButton", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          chat_id: chatId,
+          menu_button: { type: "web_app", text: "Project Bezos", web_app: { url: miniAppUrl } }
+        })
+      });
       await reply(
         chatId,
         "Welcome to Project Bezos. Open your workspace below. If this is your first visit, sign in with the email and password for your existing invited workspace account to securely connect Telegram.",

@@ -23,7 +23,7 @@ const emptyCandidate: CandidateForm = {
 const emptyPreferences: PreferencesForm = {
   targetTitles: "", industries: "", preferredLocations: "", workModes: "remote",
   employmentTypes: "full-time", salaryMin: "", salaryCurrency: "USD", remoteOnly: false,
-  sponsorshipRequired: false, excludeKeywords: "", preferredSources: "company career pages",
+  sponsorshipRequired: false, excludeKeywords: "", preferredSources: "Remotive\nArbeitnow",
   notes: ""
 };
 const splitLines = (value: string) => value.split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
@@ -130,7 +130,7 @@ export default function ProjectBezosPage() {
 
       <section className="tg-panel">
         <h2>{candidateExists ? "Candidate profile & job preferences" : "Create candidate profile & job preferences"}</h2>
-        <p className="tg-note">This is your job-application identity, separate from the reusable business contact profile above. Only enter facts you can verify. These details are used to tailor job matches and draft applications; they do not authorize automatic submission.</p>
+        <p className="tg-note">This profile is used only for job matching and application drafts. Only enter facts you can verify. These details are used to tailor job matches and draft applications; they do not authorize automatic submission.</p>
         <form className="tg-form" onSubmit={saveCandidate}>
           <h3>Candidate details</h3>
           <label>Full legal / professional name<input maxLength={160} value={candidateForm.fullName} onChange={(e) => setCandidateForm({ ...candidateForm, fullName: e.target.value })} /></label>
