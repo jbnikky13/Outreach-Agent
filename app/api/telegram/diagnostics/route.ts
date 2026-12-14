@@ -64,3 +64,5 @@ export async function GET(request: Request) {
     }
   }, { headers: { "cache-control": "no-store, max-age=0" } });
 }
+
+// Rebuild preview after the diagnostics key was provisioned.
