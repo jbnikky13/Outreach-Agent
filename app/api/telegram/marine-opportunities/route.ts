@@ -1,40 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
+import { buildMarineSearchQuery, cleanMarineText as clean, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
 
 export const runtime = "nodejs";
 
 type SearchResult = { title: string; url: string; content: string; score: number };
-const allowedContractTypes = ["tender", "rfq", "eoi", "vendor_registration", "subcontract", "partnership", "direct_outreach", "unknown"] as const;
-const allowedStatuses = ["new", "monitoring", "qualified", "not_qualified", "proposal_preparing", "submitted", "won", "lost", "closed"] as const;
-
-function clean(value: unknown, max = 2000): string {
-  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
-}
-function publicHttps(value: unknown): string | null {
-  if (typeof value !== "string" || value.length > 2000) return null;
-  try {
-    const url = new URL(value);
-    const host = url.hostname.toLowerCase();
-    if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443") ||
-      host === "localhost" || host.endsWith(".local") || host.endsWith(".localhost") ||
-      /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host)) return null;
-    return url.toString();
-  } catch { return null; }
-}
-function domainOf(value: string): string {
-  try { return new URL(value).hostname.replace(/^www\./, "").toLowerCase(); } catch { return ""; }
-}
-function inferredContractType(text: string): typeof allowedContractTypes[number] {
-  if (/request for quotation|\brfq\b|quote request/i.test(text)) return "rfq";
-  if (/expression of interest|\beoi\b/i.test(text)) return "eoi";
-  if (/vendor registration|supplier registration|prequalification/i.test(text)) return "vendor_registration";
-  if (/subcontract/i.test(text)) return "subcontract";
-  if (/partnership|joint venture/i.test(text)) return "partnership";
-  if (/tender|invitation to bid|bid submission|procurement notice/i.test(text)) return "tender";
-  return "unknown";
-}
-
 async function tavilySearch(query: string): Promise<SearchResult[]> {
   const key = process.env.TAVILY_API_KEY?.trim();
   if (!key) throw new Error("Tavily is not configured. Add TAVILY_API_KEY to the server environment, then redeploy.");
@@ -87,10 +57,7 @@ export async function POST(request: Request) {
       const mode = body?.mode === "contracts" ? "contracts" : "companies";
       const service = clean(body?.service, 180) || "marine support services";
       const location = clean(body?.location, 180) || "Nigeria and Gulf of Guinea";
-      const extra = clean(body?.keywords, 500);
-      const query = mode === "contracts"
-        ? `Find current or recently announced marine services procurement opportunities in ${location}: ${service}. Prioritize official operator, port authority, NipeX, government procurement, EPC and company supplier portals. Search for tenders, RFQs, EOIs, vendor registration, vessel charter, offshore support, marine logistics and subcontracting. ${extra}. Return source pages, not generic advice.`
-        : `Identify companies operating in ${location} that procure, subcontract or partner for ${service}. Prioritize oil and gas operators, offshore EPC contractors, vessel owners/operators, ports, terminals, shipyards and marine logistics firms. Find official websites, supplier/vendor registration pages and procurement contact pages. ${extra}. Return company-specific source pages.`;
+      const query = buildMarineSearchQuery({ mode, service, location, keywords: clean(body?.keywords, 500) });
       const results = await tavilySearch(query);
       await supabase.from("audit_logs").insert({
         workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.marine_search",
@@ -126,7 +93,7 @@ export async function POST(request: Request) {
       const sourceUrl = publicHttps(body?.sourceUrl);
       const service = clean(body?.service, 180) || "Marine services";
       if (!companyName || !title || !sourceUrl) return NextResponse.json({ error: "Company, opportunity title and public HTTPS source URL are required." }, { status: 400 });
-      const kind = allowedContractTypes.includes(body?.contractType) ? body.contractType : inferredContractType(title + " " + clean(body?.summary, 2000));
+      const kind = marineContractTypes.includes(body?.contractType) ? body.contractType : inferMarineContractType(title + " " + clean(body?.summary, 2000));
       const { data, error } = await supabase.from("marine_contract_opportunities").upsert({
         workspace_id: workspaceId, company_name: companyName, title, source_url: sourceUrl,
         source_domain: domainOf(sourceUrl), service_category: service, contract_type: kind,
@@ -155,7 +122,7 @@ export async function PATCH(request: Request) {
     const id = clean(body?.id, 64);
     const status = clean(body?.status, 40);
     const notes = clean(body?.qualificationNotes, 4000);
-    if (!/^[0-9a-f-]{36}$/i.test(id) || !allowedStatuses.includes(status as any)) {
+    if (!/^[0-9a-f-]{36}$/i.test(id) || !marineContractStatuses.includes(status as any)) {
       return NextResponse.json({ error: "A valid contract lead and status are required." }, { status: 400 });
     }
     const { data, error } = await supabase.from("marine_contract_opportunities")
