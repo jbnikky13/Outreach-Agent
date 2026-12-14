@@ -189,8 +189,7 @@ export async function POST(request: Request) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ commands: [
           { command: "start", description: "Open Project Bezos" },
-          { command: "jobs", description: "Open job discovery and applications" },
-          { command: "help", description: "Show Project Bezos commands" }
+          { command: "help", description: "Show Project Bezos help" }
         ] })
       });
       const commandResult = await commandResponse.json().catch(() => ({}));
@@ -251,22 +250,15 @@ export async function POST(request: Request) {
     if (text === "/help" || text === "/help@OutreachAgentz_bot") {
       const miniAppUrl = new URL("/mini-app/project-bezos", miniAppBaseUrl(request)).toString();
       await reply(chatId, [
-        "Project Bezos — job application workspace",
+        "Project Bezos — marine business development workspace",
         "/start — open Project Bezos",
-        "/jobs — open vacancy discovery and application review",
+        
         "/help — show these commands",
-        "Project Bezos discovers vacancies, matches them to your preferences, prepares application drafts and sends them for your review. Nothing is submitted without your explicit approval."
+        "Project Bezos helps you find marine companies, verify contact routes, prepare editable contact-form drafts and track contract leads. You review and submit every form yourself."
       ].join("\n"), { inline_keyboard: [[{ text: "Open Project Bezos", web_app: { url: miniAppUrl } }]] });
       return NextResponse.json({ ok: true });
     }
 
-    if (text === "/jobs" || text === "/jobs@OutreachAgentz_bot") {
-      const jobsUrl = new URL("/mini-app/project-bezos/applications", miniAppBaseUrl(request)).toString();
-      await reply(chatId, "Open Project Bezos to discover vacancies, review matches and manage application drafts.", {
-        inline_keyboard: [[{ text: "Open job workspace", web_app: { url: jobsUrl } }]]
-      });
-      return NextResponse.json({ ok: true });
-    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("Telegram webhook failed", error);
