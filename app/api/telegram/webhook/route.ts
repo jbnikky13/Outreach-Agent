@@ -18,6 +18,15 @@ type TelegramUpdate = {
   };
 };
 
+function appBaseUrl(request: Request): URL {
+  const configured = process.env.APP_BASE_URL?.trim();
+  const base = new URL(configured || request.url);
+  if (base.protocol !== "https:" && base.hostname !== "localhost") {
+    throw new Error("APP_BASE_URL must use HTTPS.");
+  }
+  return base;
+}
+
 function required(name: string) {
   const value = process.env[name]?.trim();
   if (!value) throw new Error("Missing " + name);
@@ -193,7 +202,7 @@ export async function POST(request: Request) {
         await answer("The application changed before the edit request could be recorded.");
         return NextResponse.json({ ok: true });
       }
-      const miniAppUrl = new URL("/mini-app/project-bezos/applications?id=" + encodeURIComponent(applicationId), required("APP_BASE_URL")).toString();
+      const miniAppUrl = new URL("/mini-app/project-bezos/applications?id=" + encodeURIComponent(applicationId), appBaseUrl(request)).toString();
       await answer("Edit requested. Open the Mini App to revise the draft.");
       await reply(callback.message.chat.id, "Edit requested for version " + version.version_no + ". Saving your edits creates a new version and invalidates this approval.", {
         inline_keyboard: [[{ text: "Open draft editor", web_app: { url: miniAppUrl } }]]
@@ -211,11 +220,11 @@ export async function POST(request: Request) {
     }
 
     if (/^\/start(?:\s|$)/i.test(text)) {
-      const miniAppUrl = new URL("/mini-app", required("APP_BASE_URL")).toString();
+      const miniAppUrl = new URL("/mini-app/project-bezos", appBaseUrl(request)).toString();
       await reply(
         chatId,
-        "Welcome to Outreach Agent. Open your workspace below. If this is your first visit, sign in with the email and password for your existing invited workspace account to securely connect Telegram.",
-        { inline_keyboard: [[{ text: "Open Outreach Agent", web_app: { url: miniAppUrl } }]] }
+        "Welcome to Project Bezos. Open your workspace below. If this is your first visit, sign in with the email and password for your existing invited workspace account to securely connect Telegram.",
+        { inline_keyboard: [[{ text: "Open Project Bezos", web_app: { url: miniAppUrl } }]] }
       );
       return NextResponse.json({ ok: true });
     }
