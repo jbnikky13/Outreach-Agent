@@ -37,7 +37,7 @@ fillButton.addEventListener("click", async () => {
     });
     const summary = result?.[0]?.result;
     statusNode.textContent = summary
-      ? "Filled " + summary.filled + " field(s).\nSkipped " + summary.skipped + " field(s).\n\n" + summary.note
+      ? "FORM REVIEW\nFilled: " + summary.filled + "\nMissing/manual: " + summary.manual.length + "\nSkipped for safety: " + summary.skipped + "\n\nFilled fields:\n" + (summary.filledFields.join("\n") || "None") + "\n\nManual review required:\n" + (summary.manual.join("\n") || "None") + "\n\nSkipped fields:\n" + (summary.skippedFields.join("\n") || "None") + "\n\n" + summary.note
       : "Token redeemed. No supported fields were filled.";
     tokenInput.value = "";
   } catch (error) {
@@ -73,15 +73,20 @@ function fillApprovedFields(payload) {
   const normalize = value => String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const controls = [...document.querySelectorAll("input,textarea,select")];
   let filled = 0, skipped = 0;
+  const filledFields = [], manual = [], skippedFields = [];
   const usedAnswers = new Set();
   for (const control of controls) {
+    const label = control.labels ? [...control.labels].map(item => item.innerText).join(" ") : "";
+    const rawDescriptor = [label, control.getAttribute("aria-label"), control.placeholder, control.name, control.id].filter(Boolean).join(" / ");
     if (control.disabled || control.readOnly || control.type === "hidden" || control.type === "file" ||
-        ["checkbox","radio","submit","button","reset","image","password"].includes((control.type || "").toLowerCase())) continue;
+        ["checkbox","radio","submit","button","reset","image","password"].includes((control.type || "").toLowerCase())) {
+      if (rawDescriptor) manual.push(rawDescriptor + " (manual/sensitive control)");
+      continue;
+    }
     const type = (control.type || control.tagName).toLowerCase();
     if (!["text","email","tel","url","textarea","select-one","select"].includes(type)) continue;
-    const label = control.labels ? [...control.labels].map(item => item.innerText).join(" ") : "";
     const descriptor = normalize([label, control.getAttribute("aria-label"), control.placeholder, control.name, control.id, control.autocomplete].join(" "));
-    if (!descriptor || forbidden.test(descriptor)) { skipped++; continue; }
+    if (!descriptor || forbidden.test(descriptor)) { skipped++; if(rawDescriptor) skippedFields.push(rawDescriptor + " (safety restricted)"); continue; }
 
     let value = "";
     if (/cover letter|letter of interest|why are you applying|application message/.test(descriptor)) value = draft.coverLetter || "";
@@ -100,12 +105,12 @@ function fillApprovedFields(payload) {
         value = String(answer.answer);
       }
     }
-    if (!value || /needs user input|not provided|unknown/i.test(value)) { skipped++; continue; }
+    if (!value || /needs user input|not provided|unknown/i.test(value)) { skipped++; manual.push(rawDescriptor || descriptor); continue; }
 
     if (type === "select-one" || type === "select") {
       const option = [...control.options].find(item => normalize(item.text) === normalize(value) ||
         normalize(item.text).includes(normalize(value)) || normalize(value).includes(normalize(item.text)));
-      if (!option) { skipped++; continue; }
+      if (!option) { skipped++; manual.push(rawDescriptor + " (no matching option)"); continue; }
       control.value = option.value;
     } else {
       const proto = control.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -115,9 +120,10 @@ function fillApprovedFields(payload) {
     control.dispatchEvent(new Event("input", { bubbles: true }));
     control.dispatchEvent(new Event("change", { bubbles: true }));
     filled++;
+    filledFields.push(rawDescriptor || descriptor);
   }
   return {
-    filled, skipped,
-    note: "No submit button was clicked. Review every field, correct any mismatch, complete skipped fields manually, and submit using the employer's own form."
+    filled, skipped, manual, filledFields, skippedFields,
+    note: "No submit button was clicked. Review every filled value, complete manual fields, and submit using the employer's own form."
   };
 }
