@@ -29,6 +29,8 @@ export default function ProjectBezosMarinePage() {
   const [notice, setNotice] = useState("");
   const [queryUsed, setQueryUsed] = useState("");
   const [companyNames, setCompanyNames] = useState<Record<string, string>>({});
+  const [companyWebsites, setCompanyWebsites] = useState<Record<string, string>>({});
+  const [contactPages, setContactPages] = useState<Record<string, string>>({});
   const [contractStatuses, setContractStatuses] = useState<Record<string, string>>({});
   const [contractNotes, setContractNotes] = useState<Record<string, string>>({});
 
@@ -66,7 +68,7 @@ export default function ProjectBezosMarinePage() {
     try {
       const response = await fetch("/api/telegram/marine-opportunities", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "save_company", companyName: name, website: new URL(result.url).origin, sourceUrl: result.url, summary: result.content, industry: service, location, query: queryUsed, contactPageUrl: /supplier|vendor|procurement|contact/i.test(result.url) ? result.url : "" })
+        body: JSON.stringify({ action: "save_company", companyName: name, website: companyWebsites[result.url] || "", sourceUrl: result.url, summary: result.content, industry: service, location, query: queryUsed, contactPageUrl: contactPages[result.url] || "" })
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not save company.");
@@ -140,9 +142,16 @@ export default function ProjectBezosMarinePage() {
           <div className="tg-result-head"><b>{result.title}</b><small>Relevance {Math.round(result.score * 100)}%</small></div>
           <p>{result.content || "No source excerpt supplied."}</p>
           <a href={result.url} target="_blank" rel="noreferrer">Open original source</a>
-          {mode === "contracts" && <label className="tg-field">Buyer / contracting company (verify from source)
+          {mode === "contracts" ? <label className="tg-field">Buyer / contracting company (verify from source)
             <input value={companyNames[result.url] ?? ""} onChange={event => setCompanyNames(old => ({ ...old, [result.url]: event.target.value }))} placeholder="Enter the company or authority name" />
-          </label>}
+          </label> : <>
+            <label className="tg-field">Official company website (optional; enter only if confirmed)
+              <input type="url" value={companyWebsites[result.url] ?? ""} onChange={event => setCompanyWebsites(old => ({ ...old, [result.url]: event.target.value }))} placeholder="https://company.com" />
+            </label>
+            <label className="tg-field">Supplier / procurement page (optional)
+              <input type="url" value={contactPages[result.url] ?? ""} onChange={event => setContactPages(old => ({ ...old, [result.url]: event.target.value }))} placeholder="https://company.com/suppliers" />
+            </label>
+          </>}
           <button className="tg-small-action" type="button" disabled={!!busy} onClick={() => mode === "companies" ? saveCompany(result) : saveContract(result)}>
             {busy === "save:" + result.url ? "Saving…" : mode === "companies" ? "Save company prospect" : "Save contract lead"}
           </button>
