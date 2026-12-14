@@ -49,58 +49,6 @@ async function reply(chatId: number, text: string, replyMarkup?: unknown) {
   if (!response.ok) throw new Error("Telegram sendMessage failed: " + response.status);
 }
 
-async function researchCompanies(supabase: any, workspaceId: string, userId: string, query: string): Promise<{ companies: any[]; sources: string[] }> {
-  const apiKey = required("GEMINI_API_KEY");
-  const prompt = [
-    "Research companies relevant to this business-development search using current public web sources.",
-    "Return JSON only with shape {companies:[{company_name,website,industry,headquarters,description,contact_email,contact_page_url,contact_channels}]}",
-    "Return up to 5 companies. Use official company domains and official contact channels when possible.",
-    "Do not invent emails, phone numbers, addresses, executives, or URLs. Use null when unverified.",
-    "Do not claim a company is seeking partnerships unless a source explicitly supports that.",
-    "Search query: " + query
-  ].join("\n");
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      tools: [{ google_search: {} }],
-      generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
-    })
-  });
-  const payload = await response.json();
-  if (!response.ok) throw new Error("Company research provider failed (" + response.status + ")");
-  const raw = payload?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || "").join("\n");
-  if (typeof raw !== "string") throw new Error("Company research returned no structured result.");
-  const parsed = JSON.parse(raw);
-  const grounding = payload?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
-  const sources = grounding.map((chunk: any) => chunk.web?.uri).filter((url: unknown): url is string => typeof url === "string" && url.startsWith("https://"));
-  const rows = Array.isArray(parsed.companies) ? parsed.companies.slice(0, 5) : [];
-  const saved: any[] = [];
-  for (const company of rows) {
-    if (typeof company.company_name !== "string" || !company.company_name.trim()) continue;
-    const website = typeof company.website === "string" && company.website.startsWith("https://") ? company.website : null;
-    const contactPage = typeof company.contact_page_url === "string" && company.contact_page_url.startsWith("https://") ? company.contact_page_url : null;
-    const { data, error } = await supabase.from("company_research").insert({
-      workspace_id: workspaceId,
-      company_name: company.company_name.trim().slice(0, 200),
-      website,
-      industry: typeof company.industry === "string" ? company.industry.slice(0, 200) : null,
-      headquarters: typeof company.headquarters === "string" ? company.headquarters.slice(0, 200) : null,
-      description: typeof company.description === "string" ? company.description.slice(0, 1200) : null,
-      contact_email: typeof company.contact_email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(company.contact_email) ? company.contact_email : null,
-      contact_page_url: contactPage,
-      contact_channels: company.contact_channels && typeof company.contact_channels === "object" ? company.contact_channels : {},
-      source_urls: sources,
-      research_status: "needs_review",
-      research_query: query.slice(0, 500),
-      created_by: userId
-    }).select("id,company_name,website,industry,contact_email,contact_page_url,research_status").single();
-    if (!error && data) saved.push(data);
-  }
-  return { companies: saved, sources };
-}
-
 export async function POST(request: Request) {
   try {
     const expectedSecret = required("TELEGRAM_WEBHOOK_SECRET");
@@ -221,6 +169,15 @@ export async function POST(request: Request) {
 
     if (/^\/start(?:\s|$)/i.test(text)) {
       const miniAppUrl = new URL("/mini-app/project-bezos", appBaseUrl(request)).toString();
+      await fetch("https://api.telegram.org/bot" + required("TELEGRAM_BOT_TOKEN") + "/setMyCommands", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ commands: [
+          { command: "start", description: "Open Project Bezos" },
+          { command: "jobs", description: "Open job discovery and applications" },
+          { command: "help", description: "Show Project Bezos commands" }
+        ] })
+      });
       await reply(
         chatId,
         "Welcome to Project Bezos. Open your workspace below. If this is your first visit, sign in with the email and password for your existing invited workspace account to securely connect Telegram.",
