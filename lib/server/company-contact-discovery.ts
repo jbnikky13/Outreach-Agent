@@ -1,0 +1,135 @@
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import { cleanMarineText, marineDomainOf, marinePublicHttpsUrl } from "./marine-discovery";
+
+export type DiscoveredField = { name: string; label: string; type: string; required: boolean; options?: string[] };
+export type DiscoveredContact = {
+  officialWebsite: string;
+  companyName: string;
+  contactUrl: string | null;
+  formAction: string | null;
+  method: "GET" | "POST" | null;
+  fields: DiscoveredField[];
+  submissionMode: "direct" | "manual" | "no_form";
+  reason: string;
+};
+
+const DIRECTORY_HOST = /(^|\.)(emaildata|europages|kompass|ensun|industrynet|thomasnet|globalsources|alibaba|zoominfo|crunchbase)\./i;
+const ARTICLE_TITLE = /\b(news|blog|press release|article|industry report|market report|top \d+|list of|directory|database|marketplace|yellow pages)\b/i;
+const MANUFACTURING_SIGNAL = /\b(manufactur(?:e|er|ers|ing)|factory|factories|plant|industrial|production|processing|packaging|pharmaceutical|chemicals|plastics|textile|machinery|steel|cement)\b/i;
+const CONTACT_LINK = /\b(contact|contact us|get in touch|supplier|vendor|procurement|sourcing|partner|become a supplier|registration)\b/i;
+
+function decode(value: string): string {
+  return value.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, " ");
+}
+function stripTags(value: string): string {
+  return decode(value.replace(/<script\b[\s\S]*?<\/script>/gi, " ").replace(/<style\b[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+}
+function attr(tag: string, name: string): string {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = tag.match(new RegExp("\\b" + escaped + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "i"));
+  return decode(match?.[1] ?? match?.[2] ?? match?.[3] ?? "");
+}
+function resolvePublic(value: string, base: string): string | null {
+  try { return marinePublicHttpsUrl(new URL(value, base).toString()); } catch { return null; }
+}
+async function assertPublicHost(url: URL): Promise<void> {
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) throw new Error("Private host");
+  if (isIP(host)) {
+    if (host === "::1" || /^f[cd]|^fe[89ab]/i.test(host) || /^127\.|^10\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^0\./.test(host)) throw new Error("Private IP");
+    return;
+  }
+  const records = await lookup(host, { all: true, verbatim: true });
+  if (!records.length || records.some(({ address }) => isIP(address) === 4
+    ? /^127\.|^10\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^0\./.test(address)
+    : address === "::1" || /^f[cd]|^fe[89ab]/i.test(address))) throw new Error("Host resolves to a non-public address");
+}
+async function safeFetch(input: string): Promise<{ url: string; html: string }> {
+  let current = new URL(input);
+  for (let hop = 0; hop <= 3; hop++) {
+    const safe = marinePublicHttpsUrl(current.toString());
+    if (!safe) throw new Error("Only public HTTPS pages are supported");
+    current = new URL(safe);
+    await assertPublicHost(current);
+    const response = await fetch(current, { redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(9000),
+      headers: { "User-Agent": "ProjectBezosCompanyVerifier/1.0", Accept: "text/html,application/xhtml+xml" } });
+    if ([301,302,303,307,308].includes(response.status)) {
+      const location = response.headers.get("location");
+      if (!location || hop === 3) throw new Error("Invalid redirect");
+      const next = new URL(location, current);
+      if (next.origin !== current.origin) throw new Error("Cross-domain redirect rejected");
+      current = next; continue;
+    }
+    if (!response.ok || !/text\/html|application\/xhtml\+xml/i.test(response.headers.get("content-type") || "")) throw new Error("Not an accessible HTML company page");
+    return { url: current.toString(), html: (await response.text()).slice(0, 1_000_000) };
+  }
+  throw new Error("Redirect limit exceeded");
+}
+function companyNameFrom(html: string): string {
+  const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
+  const title = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  const structured = html.match(/"name"\s*:\s*"([^"]{2,120})"/i);
+  return cleanMarineText(stripTags(h1?.[1] || structured?.[1] || title?.[1] || ""), 180)
+    .replace(/\s*[|–—-]\s*(home|official website|contact us).*$/i, "").trim();
+}
+function discoverLinks(html: string, pageUrl: string, origin: string): string[] {
+  const links: string[] = [];
+  for (const match of html.matchAll(/<a\b[^>]*>/gi)) {
+    const tag = match[0], href = attr(tag, "href");
+    const label = stripTags(tag) || attr(tag, "aria-label") || attr(tag, "title");
+    if (!href || !CONTACT_LINK.test(label + " " + href)) continue;
+    const url = resolvePublic(href, pageUrl);
+    if (url && new URL(url).origin === origin && !links.includes(url)) links.push(url);
+  }
+  return links.slice(0, 8);
+}
+function escapeRegExp(value: string): string { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
+  for (const match of html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)) {
+    const block = match[0], open = block.match(/^<form\b[^>]*>/i)?.[0] || "";
+    const action = resolvePublic(attr(open, "action") || pageUrl, pageUrl);
+    if (!action || new URL(action).origin !== new URL(pageUrl).origin) continue;
+    const method = attr(open, "method").toUpperCase() === "POST" ? "POST" as const : "GET" as const;
+    const fields: DiscoveredField[] = [];
+    for (const item of block.matchAll(/<(input|textarea|select)\b[^>]*>(?:([\s\S]*?)<\/\1>)?/gi)) {
+      const tag = item[0], kind = item[1].toLowerCase();
+      const type = (attr(tag, "type") || (kind === "textarea" ? "textarea" : kind)).toLowerCase();
+      const name = attr(tag, "name");
+      if (!name || ["hidden","submit","button","reset"].includes(type)) continue;
+      const id = attr(tag, "id");
+      const labelMatch = id ? block.match(new RegExp("<label\\b[^>]*for=[\"']" + escapeRegExp(id) + "[\"'][^>]*>([\\s\\S]*?)<\\/label>", "i")) : null;
+      const label = cleanMarineText(stripTags(labelMatch?.[1] || attr(tag, "aria-label") || attr(tag, "placeholder") || name.replace(/[_-]/g, " ")), 120);
+      const options = kind === "select" ? [...(item[2] || "").matchAll(/<option\b[^>]*>([\s\S]*?)<\/option>/gi)].map(option => stripTags(option[1])).filter(Boolean).slice(0, 30) : undefined;
+      fields.push({ name, label, type, required: /\brequired\b/i.test(tag), ...(options?.length ? { options } : {}) });
+    }
+    if (!fields.length) continue;
+    const antiBot = /captcha|recaptcha|hcaptcha|turnstile|cloudflare challenge|data-sitekey|grecaptcha|__next|react|vue|angular/i.test(block + html.slice(0, 12000));
+    const unsupported = fields.some(field => ["file","password","date","datetime-local"].includes(field.type));
+    return { action, method, fields: fields.slice(0, 40), manualReason: antiBot ? "CAPTCHA, anti-bot or dynamic form behaviour detected" : unsupported ? "Unsupported form field requirements detected" : null };
+  }
+  return null;
+}
+export async function discoverOfficialCompanyContact(candidateUrl: string, searchTitle: string): Promise<DiscoveredContact | null> {
+  const candidate = marinePublicHttpsUrl(candidateUrl);
+  if (!candidate || DIRECTORY_HOST.test(marineDomainOf(candidate)) || ARTICLE_TITLE.test(searchTitle)) return null;
+  try {
+    const home = await safeFetch(candidate), origin = new URL(home.url).origin;
+    const homeText = stripTags(home.html).slice(0, 30000), companyName = companyNameFrom(home.html);
+    if (!companyName || ARTICLE_TITLE.test(companyName) || !MANUFACTURING_SIGNAL.test(searchTitle + " " + homeText)) return null;
+    const token = companyName.toLowerCase().split(/\s+/).find(word => word.length > 3);
+    if (token && !homeText.toLowerCase().includes(token)) return null;
+    const links = discoverLinks(home.html, home.url, origin);
+    const pages = [home, ...(await Promise.all(links.slice(0, 5).map(url => safeFetch(url).catch(() => null)))).filter((item): item is NonNullable<typeof item> => !!item)];
+    for (const page of pages) {
+      const form = inspectOfficialHtmlForm(page.html, page.url);
+      if (!form) continue;
+      const reason = form.manualReason || (form.method !== "POST" ? "Form does not use POST submission" : null);
+      return { officialWebsite: origin, companyName, contactUrl: page.url, formAction: form.action, method: form.method, fields: form.fields,
+        submissionMode: reason ? "manual" : "direct", reason: reason || "Static same-origin HTTPS POST form inspected; your explicit confirmation is still required." };
+    }
+    return { officialWebsite: origin, companyName, contactUrl: links[0] || null, formAction: null, method: null, fields: [],
+      submissionMode: links.length ? "manual" : "no_form", reason: links.length ? "Official contact page found, but no compatible static HTML form was detected." : "No public contact or supplier form was found." };
+  } catch { return null; }
+}
