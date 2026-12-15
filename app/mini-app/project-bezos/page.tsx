@@ -5,7 +5,7 @@ import { buildMarineContactDraft } from "../../../lib/project-bezos/contact-form
 import { useEffect, useState } from "react";
 
 type SearchResult = { title: string; url: string; content: string; score: number; id?: string; companyName?: string; website?: string; contactUrl?: string | null; submissionMode?: string; submissionReason?: string; formFieldCount?: number };
-type Company = { id: string; company_name: string; website: string | null; industry: string | null; headquarters: string | null; description: string | null; contact_email: string | null; contact_page_url: string | null; source_urls: string[]; research_status: string; created_at: string };
+type Company = { id: string; company_name: string; website: string | null; industry: string | null; headquarters: string | null; description: string | null; contact_email: string | null; contact_page_url: string | null; source_urls: string[]; research_status: string; contact_channels?: {official_verified?:boolean}; created_at: string };
 type Contract = { id: string; company_name: string; title: string; service_category: string; contract_type: string; location: string | null; summary: string | null; source_url: string; status: string; qualification_notes: string | null; created_at: string };
 type ContactForm = { id: string; company_research_id: string; form_url: string; purpose: string; proposed_values: Record<string,string>; field_hints: {field:string;valueKey:string;confidence:string;name?:string;type?:string;required?:boolean;options?:string[];formAction?:string|null;method?:"GET"|"POST"|null;submissionMode?:"direct"|"manual"|"no_form";reason?:string}[]; status: string; created_at: string };
 type Profile = { businessName:string; website:string; industry:string; contactName:string; email:string; phone:string; services:string; operatingArea:string; capabilityNotes:string };
@@ -90,7 +90,7 @@ export default function ProjectBezosPage() {
     const response = await fetch("/api/telegram/marine-opportunities",{cache:"no-store"});
     const data = await response.json();
     if(!response.ok) throw new Error(data.error || "Could not load Project Bezos.");
-    setCompanies(data.companies || []);
+    setCompanies((data.companies || []).filter((company: Company) => company.contact_channels?.official_verified === true));
     setContracts(data.contracts || []);
     setContactForms(data.contactForms || []);
     setFormUrls(old=> {
@@ -229,7 +229,7 @@ export default function ProjectBezosPage() {
         <label>Additional search terms<input value={keywords} onChange={e=>setKeywords(e.target.value)} placeholder="Ports, operators, locations, vessel type…"/></label>
         <button className="tg-primary" type="button" disabled={!!busy||!service.trim()||!location.trim()} onClick={search}>{busy==="search"?"Searching the web…":mode==="companies"?"Search manufacturers":"Search tenders and contracts"}</button>
       </div>
-      <p className="tg-note">Search results are unverified leads. Confirm company identity and official contact URLs on the source website.</p>
+      <p className="tg-note">Only companies that pass official-site verification appear here. Contact pages and actual form fields are inspected automatically.</p>
       {queryUsed&&<details className="tg-note"><summary>Search query used</summary><p>{queryUsed}</p></details>}
       {mode==="companies" ? <div className="pb-split">
         <div className="pb-company-list"><h3>Verified companies · {results.length}</h3>
@@ -273,7 +273,7 @@ export default function ProjectBezosPage() {
     </section>
 
     <section className="tg-panel">
-      <h2>Company prospects · {companies.length}</h2><p className="tg-note">Add the official contact form URL, then prepare a reusable, editable form draft for each company.</p>
+      <h2>Verified company prospects · {companies.length}</h2><p className="tg-note">Only records verified against an official company website are shown. Each discovered usable form receives its own draft automatically.</p>
       {companies.map(company=><article className="tg-pipeline-item" key={company.id}>
         <b>{company.company_name}</b><span>{company.industry||"Manufacturing"} · {company.headquarters||"Location not confirmed"} · {statusLabel(company.research_status)}</span>
         {company.description&&<p>{company.description}</p>}
