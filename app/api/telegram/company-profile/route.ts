@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   if (!access.ok) return responseError(access.error, access.status);
   const { data, error } = await access.context.supabase
     .from("company_profiles")
-    .select("company_name,website,industry,description,headquarters,contact_person,contact_email,contact_phone,products_services,operating_regions,manufacturing_categories")
+    .select("company_name,website,industry,description,headquarters,contact_person,contact_email,contact_phone,products_services,operating_regions,manufacturing_categories,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message")
     .eq("workspace_id", access.context.workspaceId)
     .maybeSingle();
 
@@ -39,7 +39,7 @@ export async function PUT(request: Request) {
     return responseError("A company profile is required.", 400);
   }
 
-  const categories = Array.isArray(body.manufacturing_categories,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message)
+  const categories = Array.isArray(body.manufacturing_categories)
     ? [...new Set(body.manufacturing_categories.filter((value: unknown): value is string => typeof value === "string").map((value: string) => value.trim().slice(0, 80)).filter(Boolean))].slice(0, 20)
     : [];
 
@@ -72,7 +72,7 @@ export async function PUT(request: Request) {
   const { data, error } = await access.context.supabase
     .from("company_profiles")
     .upsert(profile, { onConflict: "workspace_id" })
-    .select("company_name,website,industry,description,headquarters,contact_person,contact_email,contact_phone,products_services,operating_regions,manufacturing_categories,updated_at")
+    .select("company_name,website,industry,description,headquarters,contact_person,contact_email,contact_phone,products_services,operating_regions,manufacturing_categories,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message,updated_at")
     .single();
 
   if (error || !data) {
