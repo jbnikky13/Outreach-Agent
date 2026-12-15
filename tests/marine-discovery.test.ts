@@ -47,23 +47,26 @@ test("pipeline statuses are controlled and text input is bounded", () => {
 
 import { buildMarineContactDraft } from "../lib/project-bezos/contact-form-draft";
 
-test("company contact form drafts expose missing facts instead of inventing capabilities", () => {
+test("company contact form drafts use the requested default inquiry and only supplied profile fields", () => {
   const draft = buildMarineContactDraft("Example Offshore", { businessName: "MarineCo", contactName: "A Person" });
-  assert.match(draft.subject, /Example Offshore/);
-  assert.match(draft.message, /\[ADD ONLY THE PRODUCTS OR SERVICES YOUR BUSINESS CAN SUPPLY\]/);
-  assert.match(draft.message, /\[ADD VERIFIED OPERATING LOCATIONS\]/);
-  assert.match(draft.message, /\[YOUR BUSINESS EMAIL\]/);
-  assert.doesNotMatch(draft.message, /owns a vessel|certified operator|has a fleet/i);
+  assert.equal(draft.subject, "Upcoming project enquiry");
+  assert.match(draft.message, /We would love to procure your services/);
+  assert.equal(draft.values.organization, "MarineCo");
+  assert.equal(draft.values.full_name, "A Person");
 });
 
-test("company contact form drafts use only the supplied business profile facts", () => {
+test("company contact form drafts use a workspace-customized message and supplied contact details", () => {
   const draft = buildMarineContactDraft("Example Offshore", {
     businessName: "MarineCo", contactName: "A Person", email: "ops@example.com", phone: "+2348000000000",
-    services: "Tugboat charter and port support", operatingArea: "Onne and Port Harcourt", capabilityNotes: "Can coordinate local port logistics"
+    country: "Nigeria", streetAddress: "12 Example Road", city: "Port Harcourt", state: "Rivers", zipCode: "500001",
+    inquiryMessage: "Custom introduction."
   });
-  assert.match(draft.message, /Tugboat charter and port support/);
-  assert.match(draft.message, /Onne and Port Harcourt/);
-  assert.match(draft.message, /Can coordinate local port logistics/);
+  assert.equal(draft.message, "Custom introduction.");
+  assert.equal(draft.values.country, "Nigeria");
+  assert.equal(draft.values.street_address, "12 Example Road");
+  assert.equal(draft.values.city, "Port Harcourt");
+  assert.equal(draft.values.state, "Rivers");
+  assert.equal(draft.values.zip_code, "500001");
   assert.equal(draft.values.email, "ops@example.com");
   assert.equal(draft.values.phone, "+2348000000000");
 });
