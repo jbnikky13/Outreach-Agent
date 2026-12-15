@@ -189,7 +189,8 @@ export async function POST(request: Request) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ commands: [
           { command: "start", description: "Open Project Bezos" },
-          { command: "help", description: "Show Project Bezos help" },\n          { command: "submissions", description: "View contact-form submission history" }
+          { command: "help", description: "Show Project Bezos help" },
+          { command: "submissions", description: "View contact-form submission history" }
         ] })
       });
       const commandResult = await commandResponse.json().catch(() => ({}));
@@ -279,7 +280,8 @@ export async function POST(request: Request) {
         "/start — open Project Bezos",
         
         "/help — show these commands",
-        "Project Bezos helps you find marine companies, verify contact routes, prepare editable contact-form drafts and track contract leads. You review and submit every form yourself."
+        "/submissions — view contact-form submission history",
+        "Project Bezos helps you find marine companies, verify official contact routes, prepare editable contact-form drafts and track submission outcomes. Protected or unsupported forms require manual action."
       ].join("\n"), { inline_keyboard: [[{ text: "Open Project Bezos", web_app: { url: miniAppUrl } }]] });
       return NextResponse.json({ ok: true });
     }
