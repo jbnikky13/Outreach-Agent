@@ -24,7 +24,7 @@ export async function GET(request: Request) {
   if (!access.ok) return responseError(access.error, access.status);
   const { data, error } = await access.context.supabase
     .from("company_profiles")
-    .select("company_name,website,industry,description,headquarters,contact_person,contact_email,contact_phone,products_services,operating_regions,manufacturing_categories,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message")
+    .select("company_name,website,industry,description,headquarters,contact_person,contact_email,contact_phone,operating_regions,manufacturing_categories,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message")
     .eq("workspace_id", access.context.workspaceId)
     .maybeSingle();
 
@@ -59,7 +59,6 @@ export async function PUT(request: Request) {
     contact_person: clean(body.contact_person, 180),
     contact_email: clean(body.contact_email, 320),
     contact_phone: clean(body.contact_phone, 80),
-    products_services: clean(body.products_services, 4000),
     operating_regions: clean(body.operating_regions, 1000),
     manufacturing_categories: categories,
     contact_country: clean(body.contact_country, 100),
@@ -78,7 +77,7 @@ export async function PUT(request: Request) {
   const { data, error } = await access.context.supabase
     .from("company_profiles")
     .upsert(profile, { onConflict: "workspace_id" })
-    .select("company_name,website,industry,description,headquarters,contact_person,contact_email,contact_phone,products_services,operating_regions,manufacturing_categories,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message,updated_at")
+    .select("company_name,website,industry,description,headquarters,contact_person,contact_email,contact_phone,operating_regions,manufacturing_categories,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message,updated_at")
     .single();
 
   if (error || !data) {
