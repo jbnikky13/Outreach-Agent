@@ -4,7 +4,7 @@ import { buildMarineContactDraft } from "../../../../lib/project-bezos/contact-f
 import { discoverOfficialCompanyContact } from "../../../../lib/server/company-contact-discovery";
 import { buildManufacturingSearchQuery, cleanMarineText as clean, filterIndividualCompanyResults, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
 
-export const runtime = "nodejs";
+export const runtime = "nodejs";\nexport const maxDuration = 60;
 
 type SearchResult = { title: string; url: string; content: string; score: number };
 async function ensureContactDraft(supabase: any, workspaceId: string, userId: string, company: { id: string; company_name: string }, formUrl: string) {
@@ -30,7 +30,7 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
       workspace_id: workspaceId, company_name: discovered.companyName, website: discovered.officialWebsite,
       normalized_domain: domain, industry: "Manufacturing", description: result.content || "Official company website inspected and company identity verified.",
       contact_page_url: discovered.contactUrl, source_urls: [result.url, discovered.officialWebsite],
-      contact_channels: { official_contact_page: discovered.contactUrl, form_action: discovered.formAction, submission_mode: discovered.submissionMode, submission_reason: discovered.reason },
+      contact_channels: { official_verified: true, official_contact_page: discovered.contactUrl, form_action: discovered.formAction, submission_mode: discovered.submissionMode, submission_reason: discovered.reason },
       research_query: "Verified company discovery", research_status: "needs_review", last_discovered_at: new Date().toISOString(), created_by: userId
     }).select("id,company_name").single();
     if (inserted.error || !inserted.data) return null;
@@ -38,7 +38,7 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
   } else if (discovered.contactUrl) {
     await supabase.from("company_research").update({
       contact_page_url: discovered.contactUrl,
-      contact_channels: { official_contact_page: discovered.contactUrl, form_action: discovered.formAction, submission_mode: discovered.submissionMode, submission_reason: discovered.reason },
+      contact_channels: { official_verified: true, official_contact_page: discovered.contactUrl, form_action: discovered.formAction, submission_mode: discovered.submissionMode, submission_reason: discovered.reason },
       updated_at: new Date().toISOString()
     }).eq("id", company.id).eq("workspace_id", workspaceId);
   }
@@ -111,7 +111,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const [companies, contracts, contactForms] = await Promise.all([
     supabase.from("company_research")
-      .select("id,company_name,website,industry,headquarters,description,contact_email,contact_page_url,source_urls,research_status,research_query,created_at")
+      .select("id,company_name,website,industry,headquarters,description,contact_email,contact_page_url,source_urls,research_status,research_query,contact_channels,created_at")
       .eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(100),
     supabase.from("marine_contract_opportunities")
       .select("id,company_name,title,service_category,contract_type,location,summary,source_url,source_domain,published_at,deadline_at,status,qualification_notes,evidence,created_at")
@@ -141,7 +141,7 @@ export async function POST(request: Request) {
         await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.marine_search", entity_type: "marine_contract_opportunity", entity_id: null, metadata: { mode, service, location, result_count: searchResults.length } });
         return NextResponse.json({ mode, query, results: searchResults, count: searchResults.length, source: "Tavily" });
       }
-      const candidates = filterIndividualCompanyResults(searchResults).slice(0, 12);
+      const candidates = filterIndividualCompanyResults(searchResults).slice(0, 8);
       const verified = await Promise.all(candidates.map(async result => {
         const discovery = await discoverOfficialCompanyContact(result.url, result.title + " " + result.content);
         if (!discovery) return null;
