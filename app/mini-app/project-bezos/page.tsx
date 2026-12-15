@@ -9,8 +9,8 @@ type SearchResult = { title: string; url: string; content: string; score: number
 type Company = { id: string; company_name: string; website: string | null; industry: string | null; headquarters: string | null; description: string | null; contact_email: string | null; contact_page_url: string | null; source_urls: string[]; research_status: string; contact_channels?: {official_verified?:boolean}; created_at: string };
 type Contract = { id: string; company_name: string; title: string; service_category: string; contract_type: string; location: string | null; summary: string | null; source_url: string; status: string; qualification_notes: string | null; created_at: string };
 type ContactForm = { id: string; company_research_id: string; form_url: string; purpose: string; proposed_values: Record<string,string>; field_hints: {field:string;valueKey:string;confidence:string;name?:string;type?:string;required?:boolean;options?:string[];formAction?:string|null;method?:"GET"|"POST"|null;submissionMode?:"direct"|"manual"|"no_form";reason?:string}[]; status: string; created_at: string };
-type Profile = { businessName:string; website:string; industry:string; contactName:string; country:string; streetAddress:string; city:string; state:string; zipCode:string; email:string; phone:string; inquiryMessage:string; services:string; operatingArea:string; capabilityNotes:string };
-const emptyProfile: Profile = { businessName:"", website:"", industry:"", contactName:"", country:"", streetAddress:"", city:"", state:"", zipCode:"", email:"", phone:"", inquiryMessage:"Hello,\nWe would love to procure your services for an upcoming project.\n\nCould you share your current availability and general pricing, or let us know a good time for a quick introductory call?", services:"", operatingArea:"", capabilityNotes:"" };
+type Profile = { businessName:string; website:string; industry:string; contactName:string; country:string; streetAddress:string; city:string; state:string; zipCode:string; email:string; phone:string; inquiryMessage:string; operatingArea:string; capabilityNotes:string };
+const emptyProfile: Profile = { businessName:"", website:"", industry:"", contactName:"", country:"", streetAddress:"", city:"", state:"", zipCode:"", email:"", phone:"", inquiryMessage:"Hello,\nWe would love to procure your services for an upcoming project.\n\nCould you share your current availability and general pricing, or let us know a good time for a quick introductory call?", operatingArea:"", capabilityNotes:"" };
 const services = ["All manufacturing sectors","Pharmaceuticals and medical products","Food and beverage processing","Chemicals and petrochemicals","Plastics and rubber","Textiles and apparel","Electronics and electrical equipment","Automotive and components","Building materials and cement","Machinery and industrial equipment","Metals and fabrication","Packaging and paper","Consumer goods and household products","Agriculture and agro-processing","Marine and shipbuilding"];
 const statuses = ["new","monitoring","qualified","not_qualified","proposal_preparing","submitted","won","lost","closed"];
 const statusLabel = (value:string) => value.replace(/_/g," ").replace(/\\b\\w/g,c=>c.toUpperCase());
@@ -54,7 +54,7 @@ export default function ProjectBezosPage() {
           const importResponse = await fetch("/api/telegram/company-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({
             company_name:oldProfile.businessName||"",contact_person:oldProfile.contactName||"",
             contact_email:oldProfile.email||"",contact_phone:oldProfile.phone||"",
-            products_services:oldProfile.services||"",operating_regions:oldProfile.operatingArea||"",
+            operating_regions:oldProfile.operatingArea||"",
             description:oldProfile.capabilityNotes||""
           })});
           const imported = await importResponse.json();
@@ -68,7 +68,7 @@ export default function ProjectBezosPage() {
     if(saved) setProfile({
       businessName:saved.company_name||"", website:saved.website||"", industry:saved.industry||"",
       contactName:saved.contact_person||"", email:saved.contact_email||"", phone:saved.contact_phone||"",
-      services:saved.products_services||"", operatingArea:saved.operating_regions||saved.headquarters||"",
+      operatingArea:saved.operating_regions||saved.headquarters||"",
       capabilityNotes:saved.description||"", country:saved.contact_country||"", streetAddress:saved.contact_street_address||"", city:saved.contact_city||"", state:saved.contact_state||"", zipCode:saved.contact_zip_code||"", inquiryMessage:saved.default_contact_message||emptyProfile.inquiryMessage
     });
   }
@@ -78,7 +78,7 @@ export default function ProjectBezosPage() {
     try {
       const response=await fetch("/api/telegram/company-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({
         company_name:profile.businessName,website:profile.website,industry:profile.industry,contact_person:profile.contactName,
-        contact_email:profile.email,contact_phone:profile.phone,products_services:profile.services,
+        contact_email:profile.email,contact_phone:profile.phone,
         operating_regions:profile.operatingArea,manufacturing_categories:profile.industry?[profile.industry]:[],description:profile.capabilityNotes,contact_country:profile.country,contact_street_address:profile.streetAddress,contact_city:profile.city,contact_state:profile.state,contact_zip_code:profile.zipCode,default_contact_message:profile.inquiryMessage
       })});
       const data=await response.json();if(!response.ok) throw new Error(data.error||"Could not save your company profile.");
@@ -161,7 +161,7 @@ export default function ProjectBezosPage() {
     ];
     setBusy("form:"+company.id);setError("");setNotice("");
     try {
-      const response=await fetch("/api/telegram/marine-opportunities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"prepare_contact_form",companyResearchId:company.id,formUrl,purpose:"Introduce products or services and request the company's procurement or supplier-registration process.",proposedValues:values,fieldHints:hints})});
+      const response=await fetch("/api/telegram/marine-opportunities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"prepare_contact_form",companyResearchId:company.id,formUrl,purpose:"Request information about the company's procurement or supplier-registration process.",proposedValues:values,fieldHints:hints})});
       const data=await response.json();if(!response.ok) throw new Error(data.error || "Could not prepare contact form.");
       await load();setNotice("Contact-form draft prepared. Review and edit every field, then open the official form to submit.");
     } catch(cause) {setError(cause instanceof Error?cause.message:"Could not prepare contact form.");}
@@ -218,8 +218,7 @@ export default function ProjectBezosPage() {
         <label>Country<input value={profile.country} onChange={e=>setProfile(p=>({...p,country:e.target.value}))} placeholder="Country"/></label>\n        <label>Contact person / Name<input value={profile.contactName} onChange={e=>setProfile(p=>({...p,contactName:e.target.value}))} placeholder="Name of the person making the enquiry"/></label>
         <label>Street address<input value={profile.streetAddress} onChange={e=>setProfile(p=>({...p,streetAddress:e.target.value}))} placeholder="Street address"/></label>\n        <label>City<input value={profile.city} onChange={e=>setProfile(p=>({...p,city:e.target.value}))} placeholder="City"/></label>\n        <label>State<input value={profile.state} onChange={e=>setProfile(p=>({...p,state:e.target.value}))} placeholder="State / Province"/></label>\n        <label>ZIP / Postal code<input value={profile.zipCode} onChange={e=>setProfile(p=>({...p,zipCode:e.target.value}))} placeholder="ZIP / Postal code"/></label>\n        <label>Business email<input type="email" value={profile.email} onChange={e=>setProfile(p=>({...p,email:e.target.value}))} placeholder="name@company.com"/></label>
         <label>Business phone<input value={profile.phone} onChange={e=>setProfile(p=>({...p,phone:e.target.value}))} placeholder="+234…"/></label>
-        <label>Default contact-form message<textarea rows={5} value={profile.inquiryMessage} onChange={e=>setProfile(p=>({...p,inquiryMessage:e.target.value}))} placeholder="Default inquiry message used for each company draft."/></label>\n        <label>Products and services you can actually supply<textarea rows={3} value={profile.services} onChange={e=>setProfile(p=>({...p,services:e.target.value}))} placeholder="List only products, manufacturing capabilities or services you can substantiate."/></label>
-        <label>Verified operating locations and target markets<input value={profile.operatingArea} onChange={e=>setProfile(p=>({...p,operatingArea:e.target.value}))} placeholder="e.g. Lagos, Port Harcourt, Nigeria, West Africa…"/></label>
+        <label>Default contact-form message<textarea rows={5} value={profile.inquiryMessage} onChange={e=>setProfile(p=>({...p,inquiryMessage:e.target.value}))} placeholder="Default inquiry message used for each company draft."/></label>\n<label>Verified operating locations and target markets<input value={profile.operatingArea} onChange={e=>setProfile(p=>({...p,operatingArea:e.target.value}))} placeholder="e.g. Lagos, Port Harcourt, Nigeria, West Africa…"/></label>
         <label>Additional verified capabilities (optional)<textarea rows={2} value={profile.capabilityNotes} onChange={e=>setProfile(p=>({...p,capabilityNotes:e.target.value}))} placeholder="Certifications, factory capacity, equipment, partnerships or registrations you can substantiate."/></label>
         <button className="tg-primary" type="button" disabled={!!busy} onClick={saveProfile}>{busy==="profile"?"Saving profile…":"Save company profile"}</button>
       </div>
