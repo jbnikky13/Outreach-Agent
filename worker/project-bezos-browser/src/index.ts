@@ -1,7 +1,7 @@
 import puppeteer from "@cloudflare/puppeteer";
 import {
   ApprovedJob, claimOnce, classifySubmissionResult, detectManualBarrier,
-  isPublicHttpsUrl, validateApprovedJob
+  hasPublicDns, isPublicHttpsUrl, validateApprovedJob
 } from "./security";
 
 interface Env {
@@ -23,10 +23,6 @@ async function verifySignature(secret: string, timestamp: string, body: string, 
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const expected = hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(timestamp + "." + body)));
   return expected.length === signature.length && [...expected].reduce((acc, char, i) => acc | (char.charCodeAt(0) ^ signature[i].charCodeAt(0)), 0) === 0;
-}
-
-function selectorName(name: string): string {
-  return '[name="' + name.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"]';
 }
 
 async function runApprovedSubmission(env: Env, job: ApprovedJob) {
@@ -78,7 +74,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
       const actual = actualByName.get(hint.name!);
       if (!actual) continue;
       const value = job.draftSnapshot.proposedValues[hint.valueKey || hint.name!] ?? "";
-      if (actual.required && !value.trim()) return { status: "manual_required" as const, errorCode: "REQUIRED_FIELD_EMPTY", message: "A required form field has no approved value." };
+      if (actual.required && (!value.trim() || /^\\[REVIEW/i.test(value))) return { status: "manual_required" as const, errorCode: "REQUIRED_FIELD_EMPTY", message: "A required form field has no complete approved value." };
       if (value.trim()) assignments.push({ name: hint.name!, type: actual.type, value, required: actual.required });
     }
     const requiredMissing = formInfo.fields.filter(field => field.required && !assignments.some(item => item.name === field.name));
@@ -165,6 +161,7 @@ export default {
     try { job = JSON.parse(raw) as ApprovedJob; } catch { return json({ error: "Invalid job" }, 400); }
     const invalid = validateApprovedJob(job);
     if (invalid) return json({ status: "manual_required", errorCode: "JOB_REJECTED", message: invalid }, 422);
+    if (!await hasPublicDns(new URL(job.formUrl).hostname)) return json({ status: "manual_required", errorCode: "DNS_NOT_PUBLIC", message: "The form host could not be confirmed as a public internet address." }, 422);
     const lockId = env.SUBMISSION_LOCK.idFromName(job.submissionId);
     const lock = env.SUBMISSION_LOCK.get(lockId);
     const claim = await lock.fetch("https://submission-lock/claim", { method: "POST", body: JSON.stringify({ submissionId: job.submissionId }) });
