@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
-import { buildMarineSearchQuery, cleanMarineText as clean, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
+import { buildManufacturingSearchQuery, cleanMarineText as clean, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
 
 export const runtime = "nodejs";
 
@@ -58,9 +58,9 @@ export async function POST(request: Request) {
     const action = clean(body?.action, 40);
     if (action === "search") {
       const mode = body?.mode === "contracts" ? "contracts" : "companies";
-      const service = clean(body?.service, 180) || "marine support services";
-      const location = clean(body?.location, 180) || "Nigeria and Gulf of Guinea";
-      const query = buildMarineSearchQuery({ mode, service, location, keywords: clean(body?.keywords, 500) });
+      const service = clean(body?.service, 180) || "All manufacturing sectors";
+      const location = clean(body?.location, 180) || "Nigeria and West Africa";
+      const query = buildManufacturingSearchQuery({ mode, service, location, keywords: clean(body?.keywords, 500) });
       const results = await tavilySearch(query);
       await supabase.from("audit_logs").insert({
         workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.marine_search",
@@ -111,7 +111,7 @@ export async function POST(request: Request) {
       if (existing?.id) return NextResponse.json({ company: existing, alreadySaved: true });
       const { data, error } = await supabase.from("company_research").insert({
         workspace_id: workspaceId, company_name: name, website: website || null,
-        normalized_domain: domain || null, industry: clean(body?.industry, 180) || "Marine services",
+        normalized_domain: domain || null, industry: clean(body?.industry, 180) || "Manufacturing",
         headquarters: clean(body?.location, 180) || null, description: clean(body?.summary, 5000) || null,
         contact_page_url: publicHttps(body?.contactPageUrl),
         source_urls: [sourceUrl], research_query: clean(body?.query, 1000) || null,
@@ -126,7 +126,7 @@ export async function POST(request: Request) {
       const companyName = clean(body?.companyName, 240);
       const title = clean(body?.title, 500);
       const sourceUrl = publicHttps(body?.sourceUrl);
-      const service = clean(body?.service, 180) || "Marine services";
+      const service = clean(body?.service, 180) || "Manufacturing";
       if (!companyName || !title || !sourceUrl) return NextResponse.json({ error: "Company, opportunity title and public HTTPS source URL are required." }, { status: 400 });
       const kind = marineContractTypes.includes(body?.contractType) ? body.contractType : inferMarineContractType(title + " " + clean(body?.summary, 2000));
       const { data, error } = await supabase.from("marine_contract_opportunities").upsert({
@@ -141,7 +141,7 @@ export async function POST(request: Request) {
       await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.marine_contract_saved", entity_type: "marine_contract_opportunity", entity_id: data.id, metadata: { contract_type: kind } });
       return NextResponse.json({ contract: data });
     }
-    return NextResponse.json({ error: "Unknown marine pipeline action." }, { status: 400 });
+    return NextResponse.json({ error: "Unknown company pipeline action." }, { status: 400 });
   } catch (error) {
     console.error("Project Bezos marine search failed", error);
     return NextResponse.json({ error: error instanceof Error ? error.message : "Marine search failed." }, { status: 500 });
