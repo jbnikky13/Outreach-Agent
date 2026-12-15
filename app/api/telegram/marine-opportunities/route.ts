@@ -289,6 +289,11 @@ export async function PATCH(request: Request) {
       };
       const canonical = JSON.stringify(snapshot);
       const draftSha256 = createHash("sha256").update(canonical).digest("hex");
+      await supabase.from("company_form_submissions").update({
+        status:"cancelled",last_error_code:"DRAFT_SUPERSEDED",
+        last_error_message:"A newer draft was prepared; this approval button is no longer valid."
+      }).eq("workspace_id",workspaceId).eq("contact_form_task_id",formId)
+        .eq("status","pending_approval").neq("draft_sha256",draftSha256);
       const { data: existing } = await supabase.from("company_form_submissions")
         .select("id,status,draft_sha256").eq("workspace_id",workspaceId)
         .eq("contact_form_task_id",formId).eq("draft_sha256",draftSha256).maybeSingle();
@@ -300,9 +305,10 @@ export async function PATCH(request: Request) {
       if (!account?.telegram_chat_id) return NextResponse.json({ error: "Link your Telegram account before requesting Telegram approval." }, { status: 409 });
       let submission = existing;
       if (!submission) {
+        const { count: versionCount } = await supabase.from("company_form_submissions").select("id",{count:"exact",head:true}).eq("workspace_id",workspaceId).eq("contact_form_task_id",formId);
         const { data: created, error: createError } = await supabase.from("company_form_submissions").insert({
           workspace_id:workspaceId, contact_form_task_id:formId, company_research_id:task.company_research_id,
-          form_url:task.form_url, form_action_url:formActionUrl, draft_version:1,
+          form_url:task.form_url, form_action_url:formActionUrl, draft_version:(versionCount||0)+1,
           draft_snapshot:snapshot, draft_sha256:draftSha256, status:direct ? "pending_approval" : "manual_required",
           idempotency_key:formId + ":" + draftSha256, created_by:user.id,
           last_error_code:direct ? null : "MANUAL_FORM_REQUIRED",
@@ -357,6 +363,7 @@ export async function PATCH(request: Request) {
       if (status === "submitted_by_user") updateQuery = updateQuery.eq("status", "approved_for_manual_entry");
       const { data, error } = await updateQuery.select("id,status,proposed_values").maybeSingle();
       if (error || !data) return NextResponse.json({ error: "Could not update the contact-form draft." }, { status: 500 });
+      await supabase.from("company_form_submissions").update({status:"cancelled",last_error_code:"DRAFT_EDITED",last_error_message:"The draft changed after the approval request; fresh approval is required."}).eq("workspace_id",workspaceId).eq("contact_form_task_id",formId).eq("status","pending_approval");
       await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.contact_form_draft_updated", entity_type: "contact_form_task", entity_id: formId, metadata: { status } });
       return NextResponse.json({ contactForm: data });
     }
