@@ -95,7 +95,7 @@ export async function POST(request: Request) {
       const rawValues = body?.proposedValues && typeof body.proposedValues === "object" && !Array.isArray(body.proposedValues) ? body.proposedValues : {};
       const proposedValues = Object.fromEntries(Object.entries(rawValues).slice(0, 30).map(([key, value]) => [
         clean(key, 80), clean(value, 5000)
-      ]).filter(([key, value]) => key && value));
+      ]).filter(([key]) => key));
       const fieldHints = Array.isArray(body?.fieldHints) ? body.fieldHints.slice(0, 30).map((item: any) => ({
         field: clean(item?.field, 120), valueKey: clean(item?.valueKey, 80), confidence: item?.confidence === "high" || item?.confidence === "medium" ? item.confidence : "low"
       })).filter((item: any) => item.field && item.valueKey) : [];
