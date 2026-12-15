@@ -189,6 +189,7 @@ export async function PATCH(request: Request) {
         clean(key, 80), clean(value, 5000)
       ]).filter(([key, value]) => key && value));
       const update: Record<string, unknown> = { status, proposed_values: proposedValues, updated_at: new Date().toISOString() };
+      if (status === "approved_for_manual_entry") { update.approved_by = user.id; update.approved_at = new Date().toISOString(); }
       if (status === "submitted_by_user") { update.submitted_by = user.id; update.submitted_at = new Date().toISOString(); update.submission_note = clean(body?.submissionNote, 1000) || "User confirmed submission on the company website."; }
       let updateQuery = supabase.from("contact_form_tasks")
         .update(update)
