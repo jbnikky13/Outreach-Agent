@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { claimOnce, classifySubmissionResult, detectManualBarrier, isPublicHttpsUrl, isSameOriginHttps, validateApprovedJob } from "../src/security";
+
+test("accepts public HTTPS URLs and rejects unsafe targets", () => {
+  assert.equal(isPublicHttpsUrl("https://supplier.example/contact"), true);
+  assert.equal(isPublicHttpsUrl("http://supplier.example"), false);
+  assert.equal(isPublicHttpsUrl("https://127.0.0.1/admin"), false);
+  assert.equal(isPublicHttpsUrl("https://169.254.169.254/latest/meta-data"), false);
+  assert.equal(isPublicHttpsUrl("https://localhost"), false);
+});
+
+test("requires the form action to stay on the verified origin", () => {
+  assert.equal(isSameOriginHttps("https://supplier.example/contact", "https://supplier.example/send"), true);
+  assert.equal(isSameOriginHttps("https://supplier.example/contact", "https://evil.example/collect"), false);
+});
+
+test("CAPTCHA and unsupported fields are routed to manual handling", () => {
+  assert.match(detectManualBarrier({ url:"https://supplier.example/contact", bodyText:"Please complete the CAPTCHA", fields:[] }) || "", /CAPTCHA/);
+  assert.match(detectManualBarrier({ url:"https://supplier.example/contact", fields:[{type:"file",name:"document"}] }) || "", /field type/);
+});
+
+test("only explicit confirmation evidence counts as submitted", () => {
+  assert.equal(classifySubmissionResult({ finalUrl:"https://supplier.example/contact", bodyText:"Thanks, your message has been received" }).status, "submitted");
+  assert.equal(classifySubmissionResult({ finalUrl:"https://supplier.example/contact", bodyText:"Contact us" }).status, "attempted");
+  assert.equal(classifySubmissionResult({ finalUrl:"https://supplier.example/contact", httpStatus:500 }).status, "failed");
+});
+
+test("one submission ID can only be claimed once", async () => {
+  const map = new Map<string, unknown>();
+  const storage = {
+    get: async <T>(key:string) => map.get(key) as T | undefined,
+    put: async (key:string,value:unknown) => { map.set(key,value); },
+    transaction: async <T>(callback:(txn:{get<T>(key:string):Promise<T|undefined>;put(key:string,value:unknown):Promise<void>})=>Promise<T>) => callback({
+      get: async <U>(key:string) => map.get(key) as U | undefined,
+      put: async (key:string,value:unknown) => { map.set(key,value); }
+    })
+  };
+  assert.equal(await claimOnce(storage,"11111111-1111-4111-8111-111111111111"),true);
+  assert.equal(await claimOnce(storage,"11111111-1111-4111-8111-111111111111"),false);
+});
+
+test("rejects stale, non-direct, or cross-origin approval jobs", () => {
+  const base = {
+    submissionId:"11111111-1111-4111-8111-111111111111",
+    workspaceId:"22222222-2222-4222-8222-222222222222",
+    formUrl:"https://supplier.example/contact",
+    formActionUrl:"https://supplier.example/send",
+    draftSha256:"a".repeat(64),
+    draftSnapshot:{ proposedValues:{name:"Test"}, fieldHints:[{name:"name",valueKey:"name"}], submissionMode:"direct" },
+    issuedAt:Date.now()
+  };
+  assert.equal(validateApprovedJob(base),null);
+  assert.match(validateApprovedJob({...base,formActionUrl:"https://other.example/send"}) || "",/same-origin/);
+  assert.match(validateApprovedJob({...base,draftSnapshot:{...base.draftSnapshot,submissionMode:"manual"}}) || "",/not approved/);
+  assert.match(validateApprovedJob({...base,issuedAt:Date.now()-120_000}) || "",/expired/);
+});
