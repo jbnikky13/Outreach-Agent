@@ -40,7 +40,7 @@ export function isPublicHttpsUrl(value: string): boolean {
       const octets = host.split(".").map(Number);
       if (octets.some(part => part > 255) || octets[0] >= 224) return false;
     }
-    if (host.includes(":") && (host === "::1" || /^f[cd]|^fe[89ab]/i.test(host))) return false;
+    if (host.includes(":")) return false;
     return true;
   } catch {
     return false;
