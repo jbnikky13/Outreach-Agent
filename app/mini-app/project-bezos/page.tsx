@@ -77,7 +77,7 @@ export default function ProjectBezosPage() {
       const response=await fetch("/api/telegram/company-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({
         company_name:profile.businessName,website:profile.website,industry:profile.industry,contact_person:profile.contactName,
         contact_email:profile.email,contact_phone:profile.phone,products_services:profile.services,
-        operating_regions:profile.operatingArea,description:profile.capabilityNotes
+        operating_regions:profile.operatingArea,manufacturing_categories:profile.industry?[profile.industry]:[],description:profile.capabilityNotes
       })});
       const data=await response.json();if(!response.ok) throw new Error(data.error||"Could not save your company profile.");
       setNotice("Company profile saved to your private Telegram workspace. It will be available when you reopen the Mini App on another device.");
