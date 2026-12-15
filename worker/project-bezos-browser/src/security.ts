@@ -25,8 +25,9 @@ export type ApprovedJob = {
 };
 
 const PRIVATE_V4 = [
-  /^0\./, /^10\./, /^127\./, /^169\.254\./, /^192\.168\./,
-  /^172\.(1[6-9]|2\d|3[01])\./, /^198\.(18|19)\./
+  /^0\./, /^10\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, /^127\./, /^169\.254\./,
+  /^172\.(1[6-9]|2\d|3[01])\./, /^192\.0\.0\./, /^192\.0\.2\./, /^192\.88\.99\./,
+  /^192\.168\./, /^198\.(18|19|51)\./, /^203\.0\.113\./
 ];
 
 export function isPublicHttpsUrl(value: string): boolean {
@@ -128,19 +129,24 @@ export async function claimOnce(storage: {
 }
 
 export async function hasPublicDns(hostname: string, resolver: typeof fetch = fetch): Promise<boolean> {
-  const host = hostname.replace(/^\\[|\\]$/g, "");
-  if (host.includes(":") || /^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(host)) return isPublicHttpsUrl("https://" + host);
+  const host = hostname.replace(/^\[|\]$/g, "");
+  if (host.includes(":")) return false;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return isPublicHttpsUrl("https://" + host);
   try {
     const results = await Promise.all(["A", "AAAA"].map(async type => {
-      const response = await resolver("https://cloudflare-dns.com/dns-query?name=" + encodeURIComponent(host) + "&type=" + type, { headers: { accept: "application/dns-json" }, signal: AbortSignal.timeout(5000) });
+      const response = await resolver("https://cloudflare-dns.com/dns-query?name=" + encodeURIComponent(host) + "&type=" + type, {
+        headers: { accept: "application/dns-json" },
+        signal: AbortSignal.timeout(5000)
+      });
       if (!response.ok) return [];
-      const payload = await response.json() as { Answer?: Array<{ data?: string }> };
-      return (payload.Answer || []).map(answer => answer.data || "").filter(Boolean);
+      const payload = await response.json() as { Answer?: Array<{ data?: string; type?: number }> };
+      return (payload.Answer || []).filter(answer => answer.type === 1 || answer.type === 28)
+        .map(answer => answer.data || "").filter(Boolean);
     }));
     const addresses = results.flat();
     if (!addresses.length) return false;
     return addresses.every(address => address.includes(":")
       ? !/^::|^f[cd]|^fe[89ab]|^ff/i.test(address)
-      : !PRIVATE_V4.some(pattern => pattern.test(address)) && !/^2(?:2[4-9]|3\\d)\\./.test(address));
+      : !PRIVATE_V4.some(pattern => pattern.test(address)) && !/^2(?:2[4-9]|3\d)\./.test(address));
   } catch { return false; }
 }
