@@ -1,0 +1,29 @@
+name: Project Bezos browser worker checks
+
+on:
+  pull_request:
+    paths:
+      - "worker/project-bezos-browser/**"
+      - ".github/workflows/project-bezos-browser-worker.yml"
+  push:
+    branches: [main]
+    paths:
+      - "worker/project-bezos-browser/**"
+      - ".github/workflows/project-bezos-browser-worker.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker/project-bezos-browser
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/project-bezos-browser/package-lock.json
+      - run: npm install --no-package-lock
+      - run: npm run typecheck
+      - run: npm test
