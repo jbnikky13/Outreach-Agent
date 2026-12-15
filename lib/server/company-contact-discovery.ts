@@ -119,9 +119,14 @@ export async function discoverOfficialCompanyContact(candidateUrl: string, searc
   try {
     const home = await safeFetch(candidate), origin = new URL(home.url).origin;
     const homeText = stripTags(home.html).slice(0, 30000), companyName = companyNameFrom(home.html);
+    const pagePath = new URL(home.url).pathname.toLowerCase();
+    if (/\/(news|blog|article|press|insights|resources|directory|database)(\/|$)/i.test(pagePath)) return null;
     if (!companyName || ARTICLE_TITLE.test(companyName) || !MANUFACTURING_SIGNAL.test(searchTitle + " " + homeText)) return null;
-    const token = companyName.toLowerCase().split(/\s+/).find(word => word.length > 3);
-    if (token && !homeText.toLowerCase().includes(token)) return null;
+    const hostLabel = new URL(origin).hostname.replace(/^www\./i, "").split(".")[0].replace(/[-_]/g, "").toLowerCase();
+    const nameTokens = companyName.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3 && !["company","group","limited","ltd","incorporated","corporation","industries"].includes(word));
+    const domainNameMatch = nameTokens.some(token => hostLabel.includes(token));
+    const organizationSchema = /"@type"\s*:\s*["'](Organization|Corporation|LocalBusiness|Manufacturer)["']/i.test(home.html);
+    if (!domainNameMatch && !organizationSchema) return null;
     const links = discoverLinks(home.html, home.url, origin);
     const pages = [home, ...(await Promise.all(links.slice(0, 5).map(url => safeFetch(url).catch(() => null)))).filter((item): item is NonNullable<typeof item> => !!item)];
     for (const page of pages) {
