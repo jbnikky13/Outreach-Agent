@@ -46,7 +46,7 @@ export default function RegistryDiscoveryPanel({ sector, location }: { sector: s
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action, query, jurisdictionCode, page: nextPage,
-          sector, location, batchSize: 3
+          sector, location, batchSize: 2
         })
       });
       const data = await response.json();
@@ -73,11 +73,11 @@ export default function RegistryDiscoveryPanel({ sector, location }: { sector: s
     <div className="tg-panel-head"><h2>Registered-company discovery</h2><span className="tg-note">Registry-first · contact-form focused</span></div>
     <p className="tg-note">Start with company registration records, then verify each company's own website, inspect its real contact or supplier form and create a separate editable draft. Registry records stay in the candidate queue until website verification passes. A verified company without a public form is counted separately, not treated as a completed contact-form lead.</p>
     <div className="tg-form">
-      <label>Registry search terms<input value={query} onChange={event=>setQuery(event.target.value)} placeholder="e.g. manufacturing, pharmaceuticals, plastics"/></label>
+      <label>Industry, company name or registration number<input value={query} onChange={event=>setQuery(event.target.value)} placeholder="e.g. manufacturing, company name or RC number"/></label>
       <label>Registry jurisdiction code<input value={jurisdictionCode} onChange={event=>setJurisdictionCode(event.target.value.toLowerCase())} placeholder="ng"/></label>
       <button className="tg-primary" type="button" disabled={!!busy || !query.trim()} onClick={()=>run("registry_search",1)}>{busy==="registry_search"?"Searching registry…":"Find registered companies"}</button>
       <div className="tg-actions">
-        <button className="tg-small-action" type="button" disabled={!!busy || stats.pending===0} onClick={()=>run("process_queue")}>{busy==="process_queue"?"Processing candidates…":`Process next 3 candidates (${stats.pending} waiting)`}</button>
+        <button className="tg-small-action" type="button" disabled={!!busy || stats.pending===0} onClick={()=>run("process_queue")}>{busy==="process_queue"?"Processing candidates…":`Process next 2 candidates (${stats.pending} waiting)`}</button>
         <button className="tg-small-action" type="button" disabled={!!busy || stats.failed===0} onClick={()=>run("retry_failed")}>Retry failed ({stats.failed})</button>
       </div>
       {totalPages!==null&&<div className="tg-actions"><span className="tg-note">Registry page {page} of {totalPages}</span><button className="tg-small-action" type="button" disabled={!!busy || page>=totalPages} onClick={()=>run("registry_search",page+1)}>Load next 100 records</button></div>}
