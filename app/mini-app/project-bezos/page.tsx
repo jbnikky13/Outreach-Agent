@@ -221,6 +221,8 @@ export default function ProjectBezosPage() {
       </div>
     </section>
 
+    <RegistryDiscoveryPanel sector={service} location={location} />
+
     <section className="tg-panel">
       <div className="tg-panel-head"><h2>Find companies and procurement opportunities</h2></div>
       <div className="tg-tabs"><button type="button" className={mode==="companies"?"active":""} onClick={()=>{setMode("companies");setResults([]);}}>Find companies</button><button type="button" className={mode==="contracts"?"active":""} onClick={()=>{setMode("contracts");setResults([]);}}>Find tenders & contracts</button></div>
@@ -272,8 +274,6 @@ export default function ProjectBezosPage() {
       </article>)}
       {mode==="contracts"&&!results.length&&<p className="tg-empty">Search for tenders and contracts.</p>}
     </section>
-
-    <RegistryDiscoveryPanel sector={service} location={location} />
 
     <section className="tg-panel">
       <h2>Verified company prospects · {companies.length}</h2><p className="tg-note">Only records verified against an official company website are shown. Each discovered usable form receives its own draft automatically.</p>
