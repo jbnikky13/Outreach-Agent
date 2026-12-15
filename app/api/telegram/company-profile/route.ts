@@ -9,6 +9,12 @@ function clean(value: unknown, max = 4000): string | null {
   return normalized ? normalized.slice(0, max) : null;
 }
 
+function cleanMessage(value: unknown, max = 2000): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.replace(/\r\n?/g, "\n").trim();
+  return normalized ? normalized.slice(0, max) : null;
+}
+
 function responseError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
 }
@@ -61,7 +67,7 @@ export async function PUT(request: Request) {
     contact_city: clean(body.contact_city, 160),
     contact_state: clean(body.contact_state, 160),
     contact_zip_code: clean(body.contact_zip_code, 40),
-    default_contact_message: clean(body.default_contact_message, 2000),
+    default_contact_message: cleanMessage(body.default_contact_message),
     updated_at: new Date().toISOString()
   };
 
