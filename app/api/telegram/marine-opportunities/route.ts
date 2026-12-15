@@ -51,7 +51,8 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
       const facts = {
         businessName: profile?.company_name || "", contactName: profile?.contact_person || "", country: profile?.contact_country || "", streetAddress: profile?.contact_street_address || "", city: profile?.contact_city || "", state: profile?.contact_state || "", zipCode: profile?.contact_zip_code || "", email: profile?.contact_email || "", phone: profile?.contact_phone || "", inquiryMessage: cleanMessage(profile?.default_contact_message) || "", services: profile?.products_services || "", operatingArea: profile?.operating_regions || "", capabilityNotes: profile?.description || ""
       };
-      const generic = buildMarineContactDraft(discovered.companyName, facts).values;
+      const genericDraft = buildMarineContactDraft(discovered.companyName, facts);
+      const generic = genericDraft.values;
       const values: Record<string,string> = {};
       const hints = discovered.fields.map(field => {
         const key = (field.name + " " + field.label).toLowerCase();
@@ -66,7 +67,7 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
         else if (/contact.?name|full.?name|first.?name|last.?name|your.?name|^name$/.test(key)) value = facts.contactName;
         else if (/company|organisation|organization|business.?name/.test(key)) value = facts.businessName;
         else if (/website|url/.test(key)) value = "";
-        else if (/subject|title/.test(key)) value = generic.subject;
+        else if (/subject|title/.test(key)) value = genericDraft.subject;
         else if (/message|enquir|comment|description/.test(key)) value = generic.message;
         else if (/product|service|capabilit/.test(key)) value = facts.services;
         else if (/location|region/.test(key)) value = facts.operatingArea;
