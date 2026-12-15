@@ -1,6 +1,6 @@
 export type MarineContactProfile = {
   businessName?: string; contactName?: string; country?: string; streetAddress?: string;
-  city?: string; state?: string; zipCode?: string; email?: string; phone?: string; inquiryMessage?: string;
+  city?: string; state?: string; zipCode?: string; email?: string; phone?: string; inquiryMessage?: string;\n  services?: string; operatingArea?: string; capabilityNotes?: string;
 };
 
 export const DEFAULT_CONTACT_INQUIRY =
