@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { validateTelegramWebAppInitData } from "../../../../lib/server/telegram-webapp-auth";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
 import { createTelegramRateLimitKey, getTelegramRateLimitAddress } from "../../../../lib/server/telegram-rate-limit";
+import { shouldUseTelegramIdentityBridge } from "../../../../lib/server/telegram-identity-bridge";
 
 export const runtime = "nodejs";
 
@@ -39,7 +40,7 @@ function reject(message: string, status: number) {
 async function resolveTelegramIdentity(initData: string, botToken: string) {
   const bridgeUrl = process.env.TELEGRAM_IDENTITY_BRIDGE_URL?.trim();
   const bridgeSecret = process.env.TELEGRAM_IDENTITY_BRIDGE_SECRET?.trim();
-  if (!bridgeUrl && !bridgeSecret) return validateTelegramWebAppInitData(initData, botToken);
+  // Production has the shared secret so Preview can call its verifier. Without a bridge URL,\n  // Production must validate Telegram initData directly instead of treating that secret\n  // as a partially configured outbound bridge.\n  if (!shouldUseTelegramIdentityBridge(bridgeUrl)) return validateTelegramWebAppInitData(initData, botToken);
   if (!bridgeUrl || !bridgeSecret || bridgeSecret.length < 32) {
     throw new Error("Telegram identity bridge is not fully configured.");
   }

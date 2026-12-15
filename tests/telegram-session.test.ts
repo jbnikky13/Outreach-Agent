@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { telegramSessionMatchesAccount } from "../lib/server/workspace-auth";
 import { createTelegramRateLimitKey, getTelegramRateLimitAddress } from "../lib/server/telegram-rate-limit";
+import { shouldUseTelegramIdentityBridge } from "../lib/server/telegram-identity-bridge";
 
 const session = {
   telegram_user_id: "987654321",
@@ -67,4 +68,13 @@ test("prefers the platform-normalized real-ip header", () => {
     headers: { "x-real-ip": "203.0.113.13", "x-forwarded-for": "198.51.100.1, 10.0.0.2" }
   });
   assert.equal(getTelegramRateLimitAddress(request), "203.0.113.13");
+});
+
+test("uses direct Telegram verification when Production has no bridge URL, even if its shared secret exists", () => {
+  assert.equal(shouldUseTelegramIdentityBridge(undefined), false);
+  assert.equal(shouldUseTelegramIdentityBridge("   "), false);
+});
+
+test("uses the protected remote identity bridge when a bridge URL is configured", () => {
+  assert.equal(shouldUseTelegramIdentityBridge("https://production.example/api/telegram/identity-bridge"), true);
 });
