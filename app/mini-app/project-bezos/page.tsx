@@ -1,6 +1,7 @@
 "use client";
 
 import { ensureProjectBezosTelegramSession } from "./telegram-session";
+import RegistryDiscoveryPanel from "./registry-discovery-panel";
 import { buildMarineContactDraft } from "../../../lib/project-bezos/contact-form-draft";
 import { useEffect, useState } from "react";
 
@@ -219,6 +220,8 @@ export default function ProjectBezosPage() {
         <button className="tg-primary" type="button" disabled={!!busy} onClick={saveProfile}>{busy==="profile"?"Saving profile…":"Save company profile"}</button>
       </div>
     </section>
+
+    <RegistryDiscoveryPanel sector={service} location={location} />
 
     <section className="tg-panel">
       <div className="tg-panel-head"><h2>Find companies and procurement opportunities</h2></div>
