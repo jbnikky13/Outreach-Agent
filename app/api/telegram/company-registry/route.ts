@@ -25,14 +25,14 @@ async function stats(supabase: any, workspaceId: string) {
   const { data, error } = await supabase.from("project_bezos_company_candidates")
     .select("status,rejection_reason").eq("workspace_id", workspaceId).limit(10000);
   if (error) throw new Error("Could not load registry queue statistics. Apply the Project Bezos registry migration first.");
-  const counts: Record<string, number> = { candidates_found: 0, verified: 0, contact_forms_found: 0, drafts_created: 0, pending: 0, processing: 0, rejected: 0, failed: 0, no_contact_form: 0 };
+  const counts: Record<string, number> = { candidates_found: 0, verified: 0, contact_forms_found: 0, drafts_created: 0, pending: 0, processing: 0, rejected: 0, failed: 0, no_contact_form: 0, awaiting_verification: 0 };
   const reasons: Record<string, number> = {};
   for (const row of data || []) {
     counts.candidates_found++;
     if (["verified","draft_created","contact_found","no_contact_form"].includes(row.status)) counts.verified++;
     if (["draft_created","contact_found"].includes(row.status)) counts.contact_forms_found++;
     if (row.status === "draft_created") counts.drafts_created++;
-    if (["pending","processing","rejected","failed","no_contact_form"].includes(row.status)) counts[row.status]++;
+    if (["pending","processing","rejected","failed","no_contact_form","awaiting_verification"].includes(row.status)) counts[row.status]++;
     if (row.rejection_reason) reasons[row.rejection_reason] = (reasons[row.rejection_reason] || 0) + 1;
   }
   return {
@@ -175,7 +175,7 @@ export async function GET(request: Request) {
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   try {
     const summary = await stats(access.context.supabase, access.context.workspaceId);
-    return NextResponse.json({ stats: summary }, { headers: { "Cache-Control": "no-store" } });
+    const { data: reviewQueue } = await access.context.supabase.from("project_bezos_company_candidates").select("id,company_name,jurisdiction_code,registration_number,registered_location,registry_url,status").eq("workspace_id", access.context.workspaceId).eq("status", "awaiting_verification").order("created_at", { ascending: true }).limit(20);\n    return NextResponse.json({ stats: summary, reviewQueue: reviewQueue || [] }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Could not load registry queue." }, { status: 500 });
   }
@@ -236,12 +236,12 @@ export async function POST(request: Request) {
         metadata: { source: "manual", jurisdictionCode, found: candidates.length, newlyQueued: inserted.data?.length || 0 } });
       return NextResponse.json({ sourceLabel: "user-provided CSV", found: candidates.length, newlyQueued: inserted.data?.length || 0, stats: summary });
     }
-    if (action === "process_queue") {
+    if (action === "verify_cac") {\n      const candidateId = cleanMarineText(body?.candidateId, 80);\n      const verificationUrl = cleanMarineText(body?.verificationUrl, 1000);\n      const reference = cleanMarineText(body?.registrationReference, 100);\n      let host = ""; try { const parsed = new URL(verificationUrl); host = parsed.hostname.toLowerCase(); if (parsed.protocol !== "https:") host = ""; } catch {}\n      if (!candidateId || !reference || !["icrp.cac.gov.ng","cac.gov.ng","www.cac.gov.ng"].includes(host)) throw new Error("Enter the CAC public-search URL and the matching RC/registration reference. Only official CAC domains are accepted.");\n      const { data: updated, error } = await supabase.from("project_bezos_company_candidates").update({ cac_verified_at: new Date().toISOString(), cac_verification_url: verificationUrl, cac_registration_reference: reference, status: "pending", updated_at: new Date().toISOString(), rejection_reason: null }).eq("id", candidateId).eq("workspace_id", workspaceId).eq("status", "awaiting_verification").eq("registration_number", reference).select("id").maybeSingle();\n      if (error || !updated) throw new Error("CAC verification could not be recorded. Confirm the reference matches the queued registration number.");\n      return NextResponse.json({ verified: true, stats: await stats(supabase, workspaceId) });\n    }\n    if (action === "process_queue") {
       const sector = cleanMarineText(body?.sector, 180) || "manufacturing";
       const targetLocation = cleanMarineText(body?.location, 180) || "Nigeria";
       const requested = Math.max(1, Math.min(2, Number(body?.batchSize) || 2));
       const { data: pending, error: pendingError } = await supabase.from("project_bezos_company_candidates")
-        .select("id,source,jurisdiction_code,registration_number,company_name,company_status,company_type,registered_location,registry_url,attempts")
+        .select("id,source,jurisdiction_code,registration_number,company_name,company_status,company_type,registered_location,registry_url,attempts,cac_verified_at")
         .eq("workspace_id", workspaceId).eq("status", "pending").order("created_at", { ascending: true }).limit(requested);
       if (pendingError) throw new Error("Could not read the candidate queue. Apply the registry queue migration first.");
       const processed: Array<{ company: string; outcome: string; reason?: string }> = [];
