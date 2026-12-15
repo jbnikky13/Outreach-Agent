@@ -113,14 +113,78 @@ export async function POST(request: Request) {
 
     const identity = await resolveTelegramIdentity(body.initData, botToken);
 
-    const { data: account, error: accountError } = await supabase
+    const { data: existingAccount, error: accountError } = await supabase
       .from("telegram_accounts")
       .select("user_id,workspace_id")
       .eq("telegram_user_id", identity.telegramUserId)
       .maybeSingle();
 
-    if (accountError || !account) {
-      return reject("Your Telegram account is not linked to a Project Bezos workspace. Contact your workspace administrator.", 403);
+    if (accountError) {
+      console.error("Telegram account lookup failed", accountError);
+      return reject("Could not load your Telegram workspace. Please try again.", 503);
+    }
+
+    let account = existingAccount;
+    if (!account) {
+      // Telegram is the sign-in identity for new Mini App users. The synthetic
+      // address is private and is never used for email delivery or exposed to
+      // the browser. Existing Telegram mappings are always reused unchanged.
+      const syntheticEmail = "telegram-" + identity.telegramUserId + "@telegram.project-bezos.invalid";
+      let authUser = null as { id: string } | null;
+      let createdThisRequest = false;
+      const { data: created, error: createError } = await supabase.auth.admin.createUser({
+        email: syntheticEmail,
+        email_confirm: true,
+        password: randomBytes(32).toString("base64url"),
+        user_metadata: { auth_provider: "telegram" }
+      });
+
+      if (created?.user) {
+        authUser = { id: created.user.id };
+        createdThisRequest = true;
+      } else if (createError && /already (been )?registered|email_exists|already exists/i.test(createError.message)) {
+        // Recover an interrupted first-launch attempt without creating a
+        // second Supabase Auth identity for the same Telegram account.
+        const { data: listed, error: listError } = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
+        if (!listError) {
+          const match = listed.users.find((candidate) => candidate.email?.toLowerCase() === syntheticEmail.toLowerCase());
+          if (match) authUser = { id: match.id };
+        }
+      } else {
+        console.error("Telegram Auth account provisioning failed", createError);
+      }
+
+      if (!authUser) {
+        return reject("Could not create your Telegram account. Please close and reopen the Mini App.", 503);
+      }
+
+      // Telegram's private-chat ID equals the user's ID. The Mini App is
+      // launched from the bot's private chat; no client-supplied chat ID is
+      // accepted for authorization.
+      const { data: provisioned, error: provisionError } = await supabase.rpc("provision_telegram_workspace", {
+        p_user_id: authUser.id,
+        p_telegram_user_id: identity.telegramUserId,
+        p_telegram_chat_id: identity.telegramUserId
+      });
+
+      if (provisionError) {
+        console.error("Telegram workspace provisioning failed", provisionError);
+        return reject("Your Telegram account was created but its private workspace could not be initialized. Reopen the Mini App to retry.", 503);
+      }
+
+      const provisionedRow = Array.isArray(provisioned) ? provisioned[0] : provisioned;
+      if (!provisionedRow?.user_id || !provisionedRow?.workspace_id) {
+        return reject("Your Telegram workspace could not be initialized. Reopen the Mini App to retry.", 503);
+      }
+
+      // If two first launches raced, the database RPC returns the canonical
+      // existing mapping. Remove only the redundant Auth identity created by
+      // this request; never alter a pre-existing linked account.
+      if (createdThisRequest && provisionedRow.user_id !== authUser.id) {
+        await supabase.auth.admin.deleteUser(authUser.id);
+      }
+
+      account = { user_id: provisionedRow.user_id, workspace_id: provisionedRow.workspace_id };
     }
 
     const { data: membership, error: membershipError } = await supabase
