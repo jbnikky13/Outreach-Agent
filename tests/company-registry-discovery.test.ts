@@ -32,3 +32,11 @@ test("public registry CSV import skips rows without company identity", () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].companyName, "Acme");
 });
+
+test("Companies House CSV headers are accepted by the free bulk-data importer", () => {
+  const rows = parseRegistryCsv('CompanyName,CompanyNumber,CompanyStatus,RegAddress.AddressLine1,RegAddress.PostTown\nExample UK Ltd,01234567,active,1 High Street,London', "gb");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].companyName, "Example UK Ltd");
+  assert.equal(rows[0].registrationNumber, "01234567");
+  assert.equal(rows[0].jurisdictionCode, "gb");
+});
