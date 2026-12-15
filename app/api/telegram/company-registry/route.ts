@@ -19,7 +19,8 @@ type RegistryRow = {
   registered_location: string | null;
   registry_url: string | null;
   attempts: number;
-  cac_verified_at?: string | null;\n  registry_verified_at?: string | null;
+  cac_verified_at?: string | null;
+  registry_verified_at?: string | null;
 };
 
 async function stats(supabase: any, workspaceId: string) {
@@ -45,7 +46,8 @@ async function stats(supabase: any, workspaceId: string) {
     processing: counts.processing,
     rejected: counts.rejected,
     failed: counts.failed,
-    no_contact_form: counts.no_contact_form,\n    awaiting_verification: counts.awaiting_verification,
+    no_contact_form: counts.no_contact_form,
+    awaiting_verification: counts.awaiting_verification,
     rejection_reasons: Object.entries(reasons).sort((a,b) => b[1]-a[1]).slice(0,8).map(([reason,count]) => ({ reason,count }))
   };
 }
@@ -238,7 +240,20 @@ export async function POST(request: Request) {
         metadata: { source: "manual", jurisdictionCode, found: candidates.length, newlyQueued: inserted.data?.length || 0 } });
       return NextResponse.json({ sourceLabel: "user-provided CSV", found: candidates.length, newlyQueued: inserted.data?.length || 0, stats: summary });
     }
-    if (action === "verify_registry") {\n      const candidateId = cleanMarineText(body?.candidateId, 80);\n      const verificationUrl = cleanMarineText(body?.verificationUrl, 1000);\n      const reference = cleanMarineText(body?.registrationReference, 100);\n      let host = ""; try { const parsed = new URL(verificationUrl); host = parsed.hostname.toLowerCase(); if (parsed.protocol !== "https:") host = ""; } catch {}\n      if (!candidateId || !reference || !host) throw new Error("Enter the official registry result URL and the matching registration reference.");\n      const { data: target } = await supabase.from("project_bezos_company_candidates").select("id,jurisdiction_code,registration_number").eq("id", candidateId).eq("workspace_id", workspaceId).eq("status", "awaiting_verification").maybeSingle();\n      if (!target || target.registration_number !== reference) throw new Error("The reference must exactly match the queued registration number.");\n      if (["ng","nga","nigeria"].includes(String(target.jurisdiction_code).toLowerCase()) && !["icrp.cac.gov.ng","cac.gov.ng","www.cac.gov.ng"].includes(host)) throw new Error("Nigerian candidates require evidence from the official CAC public-search domain.");\n      const { data: updated, error } = await supabase.from("project_bezos_company_candidates").update({ registry_verified_at: new Date().toISOString(), cac_verified_at: ["ng","nga","nigeria"].includes(String(target.jurisdiction_code).toLowerCase()) ? new Date().toISOString() : null, cac_verification_url: verificationUrl, cac_registration_reference: reference, status: "pending", updated_at: new Date().toISOString(), rejection_reason: null }).eq("id", candidateId).eq("workspace_id", workspaceId).eq("status", "awaiting_verification").eq("registration_number", reference).select("id").maybeSingle();\n      if (error || !updated) throw new Error("CAC verification could not be recorded. Confirm the reference matches the queued registration number.");\n      return NextResponse.json({ verified: true, stats: await stats(supabase, workspaceId) });\n    }\n    if (action === "process_queue") {
+    if (action === "verify_registry") {
+      const candidateId = cleanMarineText(body?.candidateId, 80);
+      const verificationUrl = cleanMarineText(body?.verificationUrl, 1000);
+      const reference = cleanMarineText(body?.registrationReference, 100);
+      let host = ""; try { const parsed = new URL(verificationUrl); host = parsed.hostname.toLowerCase(); if (parsed.protocol !== "https:") host = ""; } catch {}
+      if (!candidateId || !reference || !host) throw new Error("Enter the official registry result URL and the matching registration reference.");
+      const { data: target } = await supabase.from("project_bezos_company_candidates").select("id,jurisdiction_code,registration_number").eq("id", candidateId).eq("workspace_id", workspaceId).eq("status", "awaiting_verification").maybeSingle();
+      if (!target || target.registration_number !== reference) throw new Error("The reference must exactly match the queued registration number.");
+      if (["ng","nga","nigeria"].includes(String(target.jurisdiction_code).toLowerCase()) && !["icrp.cac.gov.ng","cac.gov.ng","www.cac.gov.ng"].includes(host)) throw new Error("Nigerian candidates require evidence from the official CAC public-search domain.");
+      const { data: updated, error } = await supabase.from("project_bezos_company_candidates").update({ registry_verified_at: new Date().toISOString(), cac_verified_at: ["ng","nga","nigeria"].includes(String(target.jurisdiction_code).toLowerCase()) ? new Date().toISOString() : null, cac_verification_url: verificationUrl, cac_registration_reference: reference, status: "pending", updated_at: new Date().toISOString(), rejection_reason: null }).eq("id", candidateId).eq("workspace_id", workspaceId).eq("status", "awaiting_verification").eq("registration_number", reference).select("id").maybeSingle();
+      if (error || !updated) throw new Error("CAC verification could not be recorded. Confirm the reference matches the queued registration number.");
+      return NextResponse.json({ verified: true, stats: await stats(supabase, workspaceId) });
+    }
+    if (action === "process_queue") {
       const sector = cleanMarineText(body?.sector, 180) || "manufacturing";
       const targetLocation = cleanMarineText(body?.location, 180) || "Nigeria";
       const requested = Math.max(1, Math.min(2, Number(body?.batchSize) || 2));
