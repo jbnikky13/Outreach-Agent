@@ -258,7 +258,7 @@ export async function POST(request: Request) {
       const targetLocation = cleanMarineText(body?.location, 180) || "Nigeria";
       const requested = Math.max(1, Math.min(2, Number(body?.batchSize) || 2));
       const { data: pending, error: pendingError } = await supabase.from("project_bezos_company_candidates")
-        .select("id,source,jurisdiction_code,registration_number,company_name,company_status,company_type,registered_location,registry_url,attempts,cac_verified_at")
+        .select("id,source,jurisdiction_code,registration_number,company_name,company_status,company_type,registered_location,registry_url,attempts,cac_verified_at,registry_verified_at")
         .eq("workspace_id", workspaceId).eq("status", "pending").order("created_at", { ascending: true }).limit(requested);
       if (pendingError) throw new Error("Could not read the candidate queue. Apply the registry queue migration first.");
       const processed: Array<{ company: string; outcome: string; reason?: string }> = [];
@@ -269,6 +269,13 @@ export async function POST(request: Request) {
           .select("id").maybeSingle();
         if (claim.error || !claim.data) continue;
         try {
+          const needsRegistryReview = ["ng","nga","nigeria"].includes(candidate.jurisdiction_code.toLowerCase()) || candidate.source === "manual";
+          if (needsRegistryReview && !candidate.registry_verified_at) {
+            const reason = "Official registry verification is required before this candidate can enter the verified company list.";
+            await supabase.from("project_bezos_company_candidates").update({ status: "awaiting_verification", rejection_reason: reason, updated_at: new Date().toISOString() }).eq("id", candidate.id).eq("workspace_id", workspaceId);
+            processed.push({ company: candidate.company_name, outcome: "awaiting_verification", reason });
+            continue;
+          }
           if (candidate.company_status && /dissolved|inactive|struck off|liquidat|removed/i.test(candidate.company_status)) {
             const reason = "Registry record is not active: " + candidate.company_status;
             await supabase.from("project_bezos_company_candidates").update({ status: "rejected", rejection_reason: reason, processed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", candidate.id).eq("workspace_id", workspaceId);
