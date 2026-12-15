@@ -19,6 +19,7 @@ type RegistryRow = {
   registered_location: string | null;
   registry_url: string | null;
   attempts: number;
+  cac_verified_at?: string | null;
 };
 
 async function stats(supabase: any, workspaceId: string) {
