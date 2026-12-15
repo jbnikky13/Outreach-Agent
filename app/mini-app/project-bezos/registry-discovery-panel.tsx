@@ -10,7 +10,7 @@ export default function RegistryDiscoveryPanel({sector,location}:{sector:string;
   if(body.action==="registry_search"){setPage(Number(body.page)||1);setTotalPages(d.totalPages??null);setMessage(`${d.found} public records found; ${d.newlyQueued} new candidates queued from ${d.sourceLabel}.`);}
   else if(body.action==="import_list")setMessage(`${d.found} rows read; ${d.newlyQueued} new candidates queued from your CSV.`);
   else if(body.action==="process_queue"){const counts:Record<string,number>={};for(const x of d.processed||[])counts[x.outcome]=(counts[x.outcome]||0)+1;setMessage(`Processed ${d.processedCount}: ${counts.draft_created||0} drafts, ${counts.contact_found||0} forms, ${counts.no_contact_form||0} verified without forms, ${counts.rejected||0} rejected, ${counts.failed||0} failed.`);}
-  else if(body.action==="verify_registry")setMessage("CAC verification evidence saved. This candidate can now be processed.");else setMessage(`${d.requeued||0} failed candidates requeued.`);await refresh();
+  else if(body.action==="verify_registry")setMessage("Official registry evidence saved. This candidate can now be processed.");else setMessage(`${d.requeued||0} failed candidates requeued.`);await refresh();
  }catch(e){setError(e instanceof Error?e.message:"Operation failed.");}finally{setBusy("");}}
  async function importFile(file?:File){if(!file)return;try{await post({action:"import_list",csv:await file.text(),jurisdictionCode});}catch(e){setError(e instanceof Error?e.message:"Could not read CSV.");}}
  return <section className="tg-panel"><div className="tg-panel-head"><h2>Free public company discovery</h2><span className="tg-note">No paid registry API required</span></div>
