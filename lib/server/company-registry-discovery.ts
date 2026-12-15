@@ -40,11 +40,10 @@ export async function searchRegisteredCompanies(input: {
   url.searchParams.set("order", "score");
   url.searchParams.set("per_page", "100");
   url.searchParams.set("page", String(page));
-  url.searchParams.set("api_token", token);
   const response = await fetch(url, {
     cache: "no-store",
     signal: AbortSignal.timeout(15000),
-    headers: { Accept: "application/json", "User-Agent": "ProjectBezos/1.0 company prospect discovery" }
+    headers: { Accept: "application/json", "User-Agent": "ProjectBezos/1.0 company prospect discovery", "X-API-TOKEN": token }
   });
   if (response.status === 401 || response.status === 403) throw new Error("OpenCorporates rejected the API token. Check OPENCORPORATES_API_TOKEN.");
   if (response.status === 429) throw new Error("OpenCorporates rate limit reached. Wait before loading another registry page.");
