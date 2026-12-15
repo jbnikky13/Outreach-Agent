@@ -194,8 +194,8 @@ export async function POST(request: Request) {
     const action = cleanMarineText(body?.action, 40);
     if (action === "registry_search") {
       const query = cleanMarineText(body?.query, 120);
-      const source = (body?.source === "brreg" ? "brreg" : "gleif") as RegistrySource;
-      const jurisdictionCode = source === "brreg" ? "no" : "global";
+      const source = (body?.source === "brreg" ? "brreg" : body?.source === "companies_house" ? "companies_house" : "gleif") as RegistrySource;
+      const jurisdictionCode = source === "brreg" ? "no" : source === "companies_house" ? "gb" : "global";
       const page = Math.max(1, Math.min(1000, Number(body?.page) || 1));
       const found = await searchRegisteredCompanies({ query, source, page });
       const records = found.candidates.map(candidate => ({
@@ -216,7 +216,7 @@ export async function POST(request: Request) {
       await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id,
         event_type: "project_bezos.registry_candidates_queued", entity_type: "project_bezos_company_candidate", entity_id: null,
         metadata: { source, jurisdictionCode, query, page, found: records.length, newlyQueued: queued } });
-      return NextResponse.json({ query, sourceLabel: source === "gleif" ? "GLEIF" : "Brønnøysund Register Centre",
+      return NextResponse.json({ query, sourceLabel: source === "gleif" ? "GLEIF" : source === "brreg" ? "Brønnøysund Register Centre" : "Companies House",
         jurisdictionCode, page: found.page, totalPages: found.totalPages, totalCount: found.totalCount,
         found: records.length, newlyQueued: queued, stats: summary });
     }
