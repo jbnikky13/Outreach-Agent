@@ -1,12 +1,11 @@
 import puppeteer from "@cloudflare/puppeteer";
-import { DurableObject } from "cloudflare:workers";
 import {
   ApprovedJob, claimOnce, classifySubmissionResult, detectManualBarrier,
   isPublicHttpsUrl, validateApprovedJob
 } from "./security";
 
 interface Env {
-  BROWSER: Fetcher;
+  BROWSER: Parameters<typeof puppeteer.launch>[0];
   SUBMISSION_LOCK: DurableObjectNamespace;
   APP_HMAC_SECRET: string;
 }
@@ -90,7 +89,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
       const filled: string[] = [];
       for (const item of items) {
         const element = [...document.querySelectorAll("input,textarea,select")].find((candidate) => (candidate as HTMLInputElement).name === item.name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | undefined;
-        if (!element || element.disabled || element.readOnly) return { ok: false, failed: item.name };
+        if (!element || element.disabled || ("readOnly" in element && element.readOnly)) return { ok: false, failed: item.name };
         if (element instanceof HTMLInputElement && !["text","email","tel","url","number"].includes(element.type.toLowerCase())) return { ok: false, failed: item.name };
         if (element instanceof HTMLSelectElement) {
           const option = [...element.options].find(option => option.value === item.value || option.textContent?.trim() === item.value);
@@ -141,12 +140,14 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
   }
 }
 
-export class SubmissionLock extends DurableObject {
+export class SubmissionLock {
+  private readonly state: DurableObjectState;
+  constructor(state: DurableObjectState, _env: Env) { this.state = state; }
   async fetch(request: Request): Promise<Response> {
     if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
     const body = await request.json().catch(() => null) as { submissionId?: string } | null;
     if (!body?.submissionId || !/^[0-9a-f-]{36}$/i.test(body.submissionId)) return json({ error: "Invalid submission ID" }, 400);
-    const claimed = await claimOnce(this.ctx.storage, body.submissionId);
+    const claimed = await claimOnce(this.state.storage, body.submissionId);
     return json({ claimed }, claimed ? 200 : 409);
   }
 }
