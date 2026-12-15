@@ -41,7 +41,28 @@ export default function ProjectBezosPage() {
     const response = await fetch("/api/telegram/company-profile",{cache:"no-store"});
     const data = await response.json();
     if(!response.ok) throw new Error(data.error || "Could not load your company profile.");
-    const saved = data.profile;
+    let saved = data.profile;
+    // One-time import of an older device-only profile for existing users.
+    // The database becomes authoritative after this migration succeeds.
+    if(!saved) {
+      try {
+        const legacy = localStorage.getItem("project-bezos-marine-profile-v1");
+        if(legacy) {
+          const oldProfile = JSON.parse(legacy) as Partial<Profile>;
+          const importResponse = await fetch("/api/telegram/company-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+            company_name:oldProfile.businessName||"",contact_person:oldProfile.contactName||"",
+            contact_email:oldProfile.email||"",contact_phone:oldProfile.phone||"",
+            products_services:oldProfile.services||"",operating_regions:oldProfile.operatingArea||"",
+            description:oldProfile.capabilityNotes||""
+          })});
+          const imported = await importResponse.json();
+          if(importResponse.ok) {
+            saved = imported.profile;
+            localStorage.removeItem("project-bezos-marine-profile-v1");
+          }
+        }
+      } catch { /* Keep the local legacy copy if import is unavailable. */ }
+    }
     if(saved) setProfile({
       businessName:saved.company_name||"", website:saved.website||"", industry:saved.industry||"",
       contactName:saved.contact_person||"", email:saved.contact_email||"", phone:saved.contact_phone||"",
