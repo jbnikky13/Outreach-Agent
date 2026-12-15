@@ -22,6 +22,8 @@ test("routes GET, CAPTCHA and unsupported form requirements to manual submission
   assert.match(captcha?.manualReason || "", /CAPTCHA|anti-bot/i);
   const file = inspectOfficialHtmlForm('<form method="post"><input name="attachment" type="file"></form>', "https://manufacturer.example/contact");
   assert.match(file?.manualReason || "", /Unsupported/i);
+  const token = inspectOfficialHtmlForm('<form method="post"><input type="hidden" name="csrf" value="token"><input name="email"></form>', "https://manufacturer.example/contact");
+  assert.match(token?.manualReason || "", /Hidden verification/i);
 });
 
 test("does not treat directories or article search results as company leads", async () => {
