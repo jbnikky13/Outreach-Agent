@@ -5,8 +5,13 @@ import { discoverOfficialCompanyContact } from "../../../../lib/server/company-c
 import { buildManufacturingSearchQuery, cleanMarineText as clean, filterIndividualCompanyResults, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;\n\nfunction cleanMessage(value: unknown, max = 2000): string | null {\n  if (typeof value !== "string") return null;\n  const normalized = value.replace(/\\r\\n?/g, "\\n").trim();\n  return normalized ? normalized.slice(0, max) : null;\n}
+export const maxDuration = 60;
 
+function cleanMessage(value: unknown, max = 2000): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.replace(/\r\n?/g, "\n").trim();
+  return normalized ? normalized.slice(0, max) : null;
+}
 type SearchResult = { title: string; url: string; content: string; score: number };
 async function ensureContactDraft(supabase: any, workspaceId: string, userId: string, company: { id: string; company_name: string }, formUrl: string) {
   if (!formUrl) return null;
