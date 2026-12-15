@@ -9,7 +9,6 @@ export type MarineContactProfile = {
   email?: string;
   phone?: string;
   inquiryMessage?: string;
-  services?: string;
   operatingArea?: string;
   capabilityNotes?: string;
 };
