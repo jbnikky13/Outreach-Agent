@@ -12,22 +12,22 @@ export function buildMarineContactDraft(companyName: string, profile: MarineCont
   const company = companyName.trim() || "[COMPANY NAME]";
   const business = profile.businessName?.trim() || "[YOUR BUSINESS NAME]";
   const contact = profile.contactName?.trim() || "[YOUR NAME]";
-  const services = profile.services?.trim() || "[ADD ONLY THE MARINE SERVICES YOU CAN DELIVER OR ARRANGE]";
+  const products = profile.services?.trim() || "[ADD ONLY THE PRODUCTS OR SERVICES YOUR BUSINESS CAN SUPPLY]";
   const area = profile.operatingArea?.trim() || "[ADD VERIFIED OPERATING LOCATIONS]";
   const notes = profile.capabilityNotes?.trim();
   const email = profile.email?.trim() || "[YOUR BUSINESS EMAIL]";
   const phone = profile.phone?.trim() || "[YOUR BUSINESS PHONE]";
-  const subject = "Marine services enquiry and supplier registration — " + company;
+  const subject = "Business enquiry and supplier registration — " + company;
   const message = [
-    "Hello " + company + " Procurement / Marine Operations Team,",
+    "Hello " + company + " Procurement / Supplier Relations Team,",
     "",
-    "I am contacting you on behalf of " + business + " to enquire about your supplier registration process and potential opportunities to support your marine operations.",
+    "I am contacting you on behalf of " + business + " to enquire about your supplier onboarding process and potential opportunities to supply your organisation.",
     "",
-    "Services we can discuss: " + services + ".",
+    "Products and services we can discuss: " + products + ".",
     "Operating coverage: " + area + ".",
-    ...(notes ? ["Additional verified capability details: " + notes + "."] : []),
+    ...(notes ? ["Additional verified business capabilities: " + notes + "."] : []),
     "",
-    "Could you please direct us to the appropriate procurement or vendor-registration contact and advise how prospective marine service providers can be considered for upcoming requirements?",
+    "Could you please direct us to the appropriate procurement or vendor-registration process and advise how prospective suppliers can be considered for current or future requirements?",
     "",
     "Kind regards,",
     contact,
@@ -45,7 +45,7 @@ export function buildMarineContactDraft(companyName: string, profile: MarineCont
       phone,
       subject,
       message,
-      services,
+      products_services: products,
       operating_area: area,
       capability_notes: notes || ""
     }

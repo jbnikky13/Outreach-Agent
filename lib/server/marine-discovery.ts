@@ -42,3 +42,20 @@ export function buildMarineSearchQuery(input: { mode: "companies" | "contracts";
     ? `Find current or recently announced marine services procurement opportunities in ${location}: ${service}. Prioritize official operator, port authority, NipeX, government procurement, EPC and company supplier portals. Search for tenders, RFQs, EOIs, vendor registration, vessel charter, offshore support, marine logistics and subcontracting. ${extra}. Return source pages, not generic advice.`
     : `Identify companies operating in ${location} that procure, subcontract or partner for ${service}. Prioritize oil and gas operators, offshore EPC contractors, vessel owners/operators, ports, terminals, shipyards and marine logistics firms. Find official websites, supplier/vendor registration pages and procurement contact pages. ${extra}. Return company-specific source pages.`;
 }
+export function buildManufacturingSearchQuery(input: { mode: "companies" | "contracts"; service: string; location: string; keywords?: string }): string {
+  const sectors = [
+    "pharmaceuticals and medical products", "food and beverage processing", "chemicals and petrochemicals",
+    "plastics and rubber", "textiles and apparel", "electronics and electrical equipment",
+    "automotive and components", "building materials and cement", "machinery and industrial equipment",
+    "metals and fabrication", "packaging and paper", "consumer goods", "agro-processing",
+    "marine and shipbuilding"
+  ];
+  const selected = cleanMarineText(input.service, 500) || "All manufacturing sectors";
+  const sector = /^all manufacturing sectors$/i.test(selected) ? sectors.join(", ") : selected;
+  const location = cleanMarineText(input.location, 180) || "Nigeria and West Africa";
+  const extra = cleanMarineText(input.keywords, 500);
+  return input.mode === "contracts"
+    ? `Find current or recently announced manufacturing procurement opportunities in ${location}: ${sector}. Prioritize official manufacturer, industrial group, government procurement, EPC, distributor and company supplier portals. Search for tenders, RFQs, EOIs, vendor registration, contract manufacturing, raw-material supply, packaging, maintenance and subcontracting. ${extra}. Return source pages, not generic advice.`
+    : `Identify manufacturers and industrial companies operating in ${location} in these sectors: ${sector}. Search for manufacturers, factories, processors, industrial suppliers and companies that procure raw materials, components, packaging, equipment or outsourced services. Prioritize official company websites, supplier/vendor registration pages, procurement contacts and public contact forms. ${extra}. Return company-specific source pages.`;
+}
+

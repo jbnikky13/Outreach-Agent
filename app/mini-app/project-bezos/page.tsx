@@ -8,25 +8,24 @@ type SearchResult = { title: string; url: string; content: string; score: number
 type Company = { id: string; company_name: string; website: string | null; industry: string | null; headquarters: string | null; description: string | null; contact_email: string | null; contact_page_url: string | null; source_urls: string[]; research_status: string; created_at: string };
 type Contract = { id: string; company_name: string; title: string; service_category: string; contract_type: string; location: string | null; summary: string | null; source_url: string; status: string; qualification_notes: string | null; created_at: string };
 type ContactForm = { id: string; company_research_id: string; form_url: string; purpose: string; proposed_values: Record<string,string>; field_hints: {field:string;valueKey:string;confidence:string}[]; status: string; created_at: string };
-type Profile = { businessName:string; contactName:string; email:string; phone:string; services:string; operatingArea:string; capabilityNotes:string };
-const emptyProfile: Profile = { businessName:"", contactName:"", email:"", phone:"", services:"", operatingArea:"", capabilityNotes:"" };
-const services = ["All marine services","Offshore support vessel charter","Tugboats and barges","Marine logistics and crew transfer","Ship chandling and marine supplies","Port and terminal support","Vessel maintenance and repair","Mooring and towing","Diving and subsea support","Marine equipment procurement","Crew supply and manning","Waste management and environmental services","General marine support"];
+type Profile = { businessName:string; website:string; industry:string; contactName:string; email:string; phone:string; services:string; operatingArea:string; capabilityNotes:string };
+const emptyProfile: Profile = { businessName:"", website:"", industry:"", contactName:"", email:"", phone:"", services:"", operatingArea:"", capabilityNotes:"" };
+const services = ["All manufacturing sectors","Pharmaceuticals and medical products","Food and beverage processing","Chemicals and petrochemicals","Plastics and rubber","Textiles and apparel","Electronics and electrical equipment","Automotive and components","Building materials and cement","Machinery and industrial equipment","Metals and fabrication","Packaging and paper","Consumer goods and household products","Agriculture and agro-processing","Marine and shipbuilding"];
 const statuses = ["new","monitoring","qualified","not_qualified","proposal_preparing","submitted","won","lost","closed"];
 const statusLabel = (value:string) => value.replace(/_/g," ").replace(/\\b\\w/g,c=>c.toUpperCase());
 
 
-export default function ProjectBezosMarinePage() {
+export default function ProjectBezosPage() {
   const [mode,setMode] = useState<"companies"|"contracts">("companies");
-  const [service,setService] = useState("All marine services");
-  const [location,setLocation] = useState("Nigeria and Gulf of Guinea");
-  const [keywords,setKeywords] = useState("Port Harcourt, Rivers State, Lagos, Bonny, Onne");
+  const [service,setService] = useState("All manufacturing sectors");
+  const [location,setLocation] = useState("Nigeria and West Africa");
+  const [keywords,setKeywords] = useState("manufacturer, factory, procurement, supplier registration");
   const [results,setResults] = useState<SearchResult[]>([]);
   const [companies,setCompanies] = useState<Company[]>([]);
   const [contracts,setContracts] = useState<Contract[]>([]);
   const [contactForms,setContactForms] = useState<ContactForm[]>([]);
   const [profile,setProfile] = useState<Profile>(emptyProfile);
-  const [profileReady,setProfileReady] = useState(false);
-  const [busy,setBusy] = useState("");
+   const [busy,setBusy] = useState("");
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
   const [queryUsed,setQueryUsed] = useState("");
@@ -38,18 +37,53 @@ export default function ProjectBezosMarinePage() {
   const [contractNotes,setContractNotes] = useState<Record<string,string>>({});
   const [editedForms,setEditedForms] = useState<Record<string,Record<string,string>>>({});
 
-  useEffect(()=> {
-    try {
-      const saved = localStorage.getItem("project-bezos-marine-profile-v1");
-      if(saved) setProfile({...emptyProfile,...JSON.parse(saved)});
-    } catch {}
-    setProfileReady(true);
-  },[]);
-  useEffect(()=> {
-    if(profileReady) {
-      try { localStorage.setItem("project-bezos-marine-profile-v1",JSON.stringify(profile)); } catch {}
+  async function loadProfile() {
+    const response = await fetch("/api/telegram/company-profile",{cache:"no-store"});
+    const data = await response.json();
+    if(!response.ok) throw new Error(data.error || "Could not load your company profile.");
+    let saved = data.profile;
+    // One-time import of an older device-only profile for existing users.
+    // The database becomes authoritative after this migration succeeds.
+    if(!saved) {
+      try {
+        const legacy = localStorage.getItem("project-bezos-marine-profile-v1");
+        if(legacy) {
+          const oldProfile = JSON.parse(legacy) as Partial<Profile>;
+          const importResponse = await fetch("/api/telegram/company-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+            company_name:oldProfile.businessName||"",contact_person:oldProfile.contactName||"",
+            contact_email:oldProfile.email||"",contact_phone:oldProfile.phone||"",
+            products_services:oldProfile.services||"",operating_regions:oldProfile.operatingArea||"",
+            description:oldProfile.capabilityNotes||""
+          })});
+          const imported = await importResponse.json();
+          if(importResponse.ok) {
+            saved = imported.profile;
+            localStorage.removeItem("project-bezos-marine-profile-v1");
+          }
+        }
+      } catch { /* Keep the local legacy copy if import is unavailable. */ }
     }
-  },[profile,profileReady]);
+    if(saved) setProfile({
+      businessName:saved.company_name||"", website:saved.website||"", industry:saved.industry||"",
+      contactName:saved.contact_person||"", email:saved.contact_email||"", phone:saved.contact_phone||"",
+      services:saved.products_services||"", operatingArea:saved.operating_regions||saved.headquarters||"",
+      capabilityNotes:saved.description||""
+    });
+  }
+
+  async function saveProfile() {
+    setBusy("profile");setError("");setNotice("");
+    try {
+      const response=await fetch("/api/telegram/company-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+        company_name:profile.businessName,website:profile.website,industry:profile.industry,contact_person:profile.contactName,
+        contact_email:profile.email,contact_phone:profile.phone,products_services:profile.services,
+        operating_regions:profile.operatingArea,manufacturing_categories:profile.industry?[profile.industry]:[],description:profile.capabilityNotes
+      })});
+      const data=await response.json();if(!response.ok) throw new Error(data.error||"Could not save your company profile.");
+      setNotice("Company profile saved to your private Telegram workspace. It will be available when you reopen the Mini App on another device.");
+    } catch(cause) {setError(cause instanceof Error?cause.message:"Could not save company profile.");}
+    finally {setBusy("");}
+  }
 
   async function load() {
     const response = await fetch("/api/telegram/marine-opportunities",{cache:"no-store"});
@@ -65,7 +99,7 @@ export default function ProjectBezosMarinePage() {
     });
   }
   useEffect(()=> {
-    ensureProjectBezosTelegramSession().then(load)
+    ensureProjectBezosTelegramSession().then(async()=>{ await Promise.all([load(),loadProfile()]); })
       .catch(cause=>setError(cause instanceof Error?cause.message:"Could not authenticate Project Bezos."));
   },[]);
 
@@ -77,7 +111,7 @@ export default function ProjectBezosMarinePage() {
       if(!response.ok) throw new Error(data.error || "Search failed.");
       setResults(data.results || []);setQueryUsed(data.query || "");
       setNotice((data.count || 0)+" web results found. Treat each as an unverified lead until its original source is checked.");
-    } catch(cause) {setError(cause instanceof Error?cause.message:"Marine search failed.");}
+    } catch(cause) {setError(cause instanceof Error?cause.message:"Company search failed.");}
     finally {setBusy("");}
   }
 
@@ -108,7 +142,7 @@ export default function ProjectBezosMarinePage() {
   async function prepareContactForm(company:Company) {
     const formUrl=(formUrls[company.id] || company.contact_page_url || "").trim();
     if(!/^https:\/\//i.test(formUrl)) {setError("Enter the company's verified HTTPS contact or supplier form URL first.");return;}
-    if(!profile.businessName.trim() || !profile.contactName.trim()) {setError("Complete your business name and contact name in the Business profile before preparing a contact form.");return;}
+    if(!profile.businessName.trim() || !profile.contactName.trim()) {setError("Complete your company name and contact person in the Company profile before preparing a contact form.");return;}
     const draft=buildMarineContactDraft(company.company_name,profile);
     const values=draft.values;
     const hints=[
@@ -121,7 +155,7 @@ export default function ProjectBezosMarinePage() {
     ];
     setBusy("form:"+company.id);setError("");setNotice("");
     try {
-      const response=await fetch("/api/telegram/marine-opportunities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"prepare_contact_form",companyResearchId:company.id,formUrl,purpose:"Introduce marine services and request the company's procurement or supplier-registration process.",proposedValues:values,fieldHints:hints})});
+      const response=await fetch("/api/telegram/marine-opportunities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"prepare_contact_form",companyResearchId:company.id,formUrl,purpose:"Introduce products or services and request the company's procurement or supplier-registration process.",proposedValues:values,fieldHints:hints})});
       const data=await response.json();if(!response.ok) throw new Error(data.error || "Could not prepare contact form.");
       await load();setNotice("Contact-form draft prepared. Review every field and manually enter it on the company's official form.");
     } catch(cause) {setError(cause instanceof Error?cause.message:"Could not prepare contact form.");}
@@ -159,21 +193,24 @@ export default function ProjectBezosMarinePage() {
   }
 
   return <main className="tg-shell">
-    <header className="tg-header"><div className="tg-brand"><div className="tg-mark">PB</div><div><b>PROJECT BEZOS</b><span>Marine company contact-form assistant</span></div></div><span className="tg-note">Nigeria · Gulf of Guinea</span></header>
-    <section className="tg-welcome"><p className="tg-eyebrow">MARINE BUSINESS DEVELOPMENT</p><h1>Find a company. Prepare its contact form.</h1><p>Search for marine companies, save their official contact or procurement pages, then prepare tailored form answers from your business profile. Review and enter everything yourself.</p></section>
+    <header className="tg-header"><div className="tg-brand"><div className="tg-mark">PB</div><div><b>PROJECT BEZOS</b><span>Manufacturing company contact-form assistant</span></div></div><span className="tg-note">Private Telegram workspace</span></header>
+    <section className="tg-welcome"><p className="tg-eyebrow">MANUFACTURING BUSINESS DEVELOPMENT</p><h1>Find a company. Prepare its contact form.</h1><p>Search across manufacturing sectors, save official company contact or supplier-registration pages, then prepare tailored, editable form answers from your saved company profile. Review and enter everything yourself.</p></section>
     {(error||notice)&&<section className={error?"tg-message tg-message-error":"tg-message"} role={error?"alert":"status"}>{error||notice}<button onClick={()=>{setError("");setNotice("");}} aria-label="Dismiss">×</button></section>}
 
     <section className="tg-panel">
-      <div className="tg-panel-head"><h2>Your marine business profile</h2><span className="tg-note">Saved on this device</span></div>
+      <div className="tg-panel-head"><h2>Your company profile</h2><span className="tg-note">Saved to your private workspace</span></div>
       <p className="tg-note">Only enter facts you can stand behind. These details are reused in contact-form drafts and are not sent anywhere by Project Bezos.</p>
       <div className="tg-form">
-        <label>Business / trading name<input value={profile.businessName} onChange={e=>setProfile(p=>({...p,businessName:e.target.value}))} placeholder="Your registered or trading business name"/></label>
-        <label>Your name<input value={profile.contactName} onChange={e=>setProfile(p=>({...p,contactName:e.target.value}))} placeholder="Name of the person making the enquiry"/></label>
+        <label>Company / trading name<input value={profile.businessName} onChange={e=>setProfile(p=>({...p,businessName:e.target.value}))} placeholder="Your registered or trading business name"/></label>
+        <label>Company website<input type="url" value={profile.website} onChange={e=>setProfile(p=>({...p,website:e.target.value}))} placeholder="https://yourcompany.com"/></label>
+        <label>Manufacturing industry<input value={profile.industry} onChange={e=>setProfile(p=>({...p,industry:e.target.value}))} placeholder="e.g. pharmaceuticals, food processing, plastics"/></label>
+        <label>Contact person<input value={profile.contactName} onChange={e=>setProfile(p=>({...p,contactName:e.target.value}))} placeholder="Name of the person making the enquiry"/></label>
         <label>Business email<input type="email" value={profile.email} onChange={e=>setProfile(p=>({...p,email:e.target.value}))} placeholder="name@company.com"/></label>
         <label>Business phone<input value={profile.phone} onChange={e=>setProfile(p=>({...p,phone:e.target.value}))} placeholder="+234…"/></label>
-        <label>Marine services you can actually deliver or arrange<textarea rows={3} value={profile.services} onChange={e=>setProfile(p=>({...p,services:e.target.value}))} placeholder="List only confirmed services, capabilities or services you can arrange through partners."/></label>
-        <label>Verified operating locations<input value={profile.operatingArea} onChange={e=>setProfile(p=>({...p,operatingArea:e.target.value}))} placeholder="e.g. Port Harcourt, Onne, Bonny…"/></label>
-        <label>Additional verified capabilities (optional)<textarea rows={2} value={profile.capabilityNotes} onChange={e=>setProfile(p=>({...p,capabilityNotes:e.target.value}))} placeholder="Equipment, partnerships, registrations or capacity you can substantiate."/></label>
+        <label>Products and services you can actually supply<textarea rows={3} value={profile.services} onChange={e=>setProfile(p=>({...p,services:e.target.value}))} placeholder="List only products, manufacturing capabilities or services you can substantiate."/></label>
+        <label>Verified operating locations and target markets<input value={profile.operatingArea} onChange={e=>setProfile(p=>({...p,operatingArea:e.target.value}))} placeholder="e.g. Lagos, Port Harcourt, Nigeria, West Africa…"/></label>
+        <label>Additional verified capabilities (optional)<textarea rows={2} value={profile.capabilityNotes} onChange={e=>setProfile(p=>({...p,capabilityNotes:e.target.value}))} placeholder="Certifications, factory capacity, equipment, partnerships or registrations you can substantiate."/></label>
+        <button className="tg-primary" type="button" disabled={!!busy} onClick={saveProfile}>{busy==="profile"?"Saving profile…":"Save company profile"}</button>
       </div>
     </section>
 
@@ -181,10 +218,10 @@ export default function ProjectBezosMarinePage() {
       <div className="tg-panel-head"><h2>Find companies and procurement opportunities</h2></div>
       <div className="tg-tabs"><button type="button" className={mode==="companies"?"active":""} onClick={()=>{setMode("companies");setResults([]);}}>Find companies</button><button type="button" className={mode==="contracts"?"active":""} onClick={()=>{setMode("contracts");setResults([]);}}>Find tenders & contracts</button></div>
       <div className="tg-form">
-        <label>Marine service category<select value={service} onChange={e=>setService(e.target.value)}>{services.map(item=><option key={item} value={item}>{item}</option>)}</select></label>
+        <label>Manufacturing sector<select value={service} onChange={e=>setService(e.target.value)}>{services.map(item=><option key={item} value={item}>{item}</option>)}</select></label>
         <label>Target geography<input value={location} onChange={e=>setLocation(e.target.value)}/></label>
         <label>Additional search terms<input value={keywords} onChange={e=>setKeywords(e.target.value)} placeholder="Ports, operators, locations, vessel type…"/></label>
-        <button className="tg-primary" type="button" disabled={!!busy||!service.trim()||!location.trim()} onClick={search}>{busy==="search"?"Searching the web…":mode==="companies"?"Search marine companies":"Search tenders and contracts"}</button>
+        <button className="tg-primary" type="button" disabled={!!busy||!service.trim()||!location.trim()} onClick={search}>{busy==="search"?"Searching the web…":mode==="companies"?"Search manufacturers":"Search tenders and contracts"}</button>
       </div>
       <p className="tg-note">Search results are unverified leads. Confirm company identity and official contact URLs on the source website.</p>
       {queryUsed&&<details className="tg-note"><summary>Search query used</summary><p>{queryUsed}</p></details>}
@@ -197,13 +234,13 @@ export default function ProjectBezosMarinePage() {
         </>}
         <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>mode==="companies"?saveCompany(result):saveContract(result)}>{busy==="save:"+result.url?"Saving…":mode==="companies"?"Save company for contact-form preparation":"Save contract lead"}</button>
       </article>)}
-      {!results.length&&<p className="tg-empty">Search to find marine companies and their public contact or procurement pages.</p>}
+      {!results.length&&<p className="tg-empty">Search to find manufacturers and their public contact or supplier-registration pages.</p>}
     </section>
 
     <section className="tg-panel">
       <h2>Company prospects · {companies.length}</h2><p className="tg-note">Add the official contact form URL, then prepare a reusable, editable form draft for each company.</p>
       {companies.map(company=><article className="tg-pipeline-item" key={company.id}>
-        <b>{company.company_name}</b><span>{company.industry||"Marine services"} · {company.headquarters||"Location not confirmed"} · {statusLabel(company.research_status)}</span>
+        <b>{company.company_name}</b><span>{company.industry||"Manufacturing"} · {company.headquarters||"Location not confirmed"} · {statusLabel(company.research_status)}</span>
         {company.description&&<p>{company.description}</p>}
         {company.website&&<a href={company.website} target="_blank" rel="noreferrer">Company website</a>}
         {(company.source_urls||[]).map(url=><a key={url} href={url} target="_blank" rel="noreferrer">Research source</a>)}
