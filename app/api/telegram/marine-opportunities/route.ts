@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
 import { buildMarineContactDraft } from "../../../../lib/project-bezos/contact-form-draft";
+import { discoverOfficialCompanyContact } from "../../../../lib/server/company-contact-discovery";
 import { buildManufacturingSearchQuery, cleanMarineText as clean, filterIndividualCompanyResults, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 type SearchResult = { title: string; url: string; content: string; score: number };
 async function ensureContactDraft(supabase: any, workspaceId: string, userId: string, company: { id: string; company_name: string }, formUrl: string) {
@@ -18,6 +20,67 @@ async function ensureContactDraft(supabase: any, workspaceId: string, userId: st
   if (data) await supabase.from("audit_logs").insert({workspace_id:workspaceId,actor_id:userId,event_type:"project_bezos.contact_form_draft_created",entity_type:"contact_form_task",entity_id:data.id,metadata:{company_research_id:company.id,trigger:"company_saved"}});
   return data ?? null;
 }
+
+async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId: string, result: SearchResult, discovered: Awaited<ReturnType<typeof discoverOfficialCompanyContact>>) {
+  if (!discovered) return null;
+  const domain = domainOf(discovered.officialWebsite);
+  if (!domain) return null;
+  let { data: company } = await supabase.from("company_research").select("id,company_name").eq("workspace_id", workspaceId).eq("normalized_domain", domain).maybeSingle();
+  if (!company) {
+    const inserted = await supabase.from("company_research").insert({
+      workspace_id: workspaceId, company_name: discovered.companyName, website: discovered.officialWebsite,
+      normalized_domain: domain, industry: "Manufacturing", description: result.content || "Official company website inspected and company identity verified.",
+      contact_page_url: discovered.contactUrl, source_urls: [result.url, discovered.officialWebsite],
+      contact_channels: { official_verified: true, official_contact_page: discovered.contactUrl, form_action: discovered.formAction, submission_mode: discovered.submissionMode, submission_reason: discovered.reason },
+      research_query: "Verified company discovery", research_status: "needs_review", last_discovered_at: new Date().toISOString(), created_by: userId
+    }).select("id,company_name").single();
+    if (inserted.error || !inserted.data) return null;
+    company = inserted.data;
+  } else if (discovered.contactUrl) {
+    await supabase.from("company_research").update({
+      contact_page_url: discovered.contactUrl,
+      contact_channels: { official_verified: true, official_contact_page: discovered.contactUrl, form_action: discovered.formAction, submission_mode: discovered.submissionMode, submission_reason: discovered.reason },
+      updated_at: new Date().toISOString()
+    }).eq("id", company.id).eq("workspace_id", workspaceId);
+  }
+  let contactForm = null;
+  if (discovered.contactUrl && discovered.fields.length) {
+    const { data: existing } = await supabase.from("contact_form_tasks").select("id").eq("workspace_id", workspaceId).eq("company_research_id", company.id).eq("form_url", discovered.contactUrl).maybeSingle();
+    if (!existing?.id) {
+      const { data: profile } = await supabase.from("company_profiles").select("company_name,contact_person,contact_email,contact_phone,products_services,operating_regions,description").eq("workspace_id", workspaceId).maybeSingle();
+      const facts = {
+        businessName: profile?.company_name || "", contactName: profile?.contact_person || "", email: profile?.contact_email || "",
+        phone: profile?.contact_phone || "", services: profile?.products_services || "", operatingArea: profile?.operating_regions || "", capabilityNotes: profile?.description || ""
+      };
+      const generic = buildMarineContactDraft(discovered.companyName, facts).values;
+      const values: Record<string,string> = {};
+      const hints = discovered.fields.map(field => {
+        const key = (field.name + " " + field.label).toLowerCase();
+        let value = "";
+        if (/e.?mail/.test(key)) value = facts.email;
+        else if (/phone|mobile|telephone/.test(key)) value = facts.phone;
+        else if (/contact.?name|full.?name|first.?name|last.?name|your.?name/.test(key)) value = facts.contactName;
+        else if (/company|organisation|organization|business.?name/.test(key)) value = facts.businessName;
+        else if (/website|url/.test(key)) value = "";
+        else if (/subject|title/.test(key)) value = generic.subject;
+        else if (/message|enquir|comment|description/.test(key)) value = generic.message;
+        else if (/product|service|capabilit/.test(key)) value = facts.services;
+        else if (/location|region|country|address/.test(key)) value = facts.operatingArea;
+        values[field.name] = value || (field.required ? "[REVIEW AND COMPLETE THIS REQUIRED FIELD]" : "");
+        return { field: field.label, valueKey: field.name, name: field.name, type: field.type, required: field.required, options: field.options || [], confidence: value ? "high" : "low" };
+      });
+      hints.push({ field: "__submission__", valueKey: "__submission__", confidence: "high", formAction: discovered.formAction, method: discovered.method, submissionMode: discovered.submissionMode, reason: discovered.reason } as any);
+      const created = await supabase.from("contact_form_tasks").insert({
+        workspace_id: workspaceId, company_research_id: company.id, form_url: discovered.contactUrl,
+        purpose: "Company-specific contact form draft generated from the inspected official form fields.",
+        proposed_values: values, field_hints: hints, status: "needs_review", created_by: userId
+      }).select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at").single();
+      if (!created.error) contactForm = created.data;
+    }
+  }
+  return { id: company.id, companyName: discovered.companyName, website: discovered.officialWebsite, contactUrl: discovered.contactUrl, submissionMode: discovered.submissionMode, submissionReason: discovered.reason, formFieldCount: discovered.fields.length, contactForm };
+}
+
 async function tavilySearch(query: string): Promise<SearchResult[]> {
   const key = process.env.TAVILY_API_KEY?.trim();
   if (!key) throw new Error("Tavily is not configured. Add TAVILY_API_KEY to the server environment, then redeploy.");
@@ -49,7 +112,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const [companies, contracts, contactForms] = await Promise.all([
     supabase.from("company_research")
-      .select("id,company_name,website,industry,headquarters,description,contact_email,contact_page_url,source_urls,research_status,research_query,created_at")
+      .select("id,company_name,website,industry,headquarters,description,contact_email,contact_page_url,source_urls,research_status,research_query,contact_channels,created_at")
       .eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(100),
     supabase.from("marine_contract_opportunities")
       .select("id,company_name,title,service_category,contract_type,location,summary,source_url,source_domain,published_at,deadline_at,status,qualification_notes,evidence,created_at")
@@ -75,13 +138,20 @@ export async function POST(request: Request) {
       const location = clean(body?.location, 180) || "Nigeria and West Africa";
       const query = buildManufacturingSearchQuery({ mode, service, location, keywords: clean(body?.keywords, 500) });
       const searchResults = await tavilySearch(query);
-      const results = mode === "companies" ? filterIndividualCompanyResults(searchResults) : searchResults;
-      await supabase.from("audit_logs").insert({
-        workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.marine_search",
-        entity_type: mode === "contracts" ? "marine_contract_opportunity" : "company_research",
-        entity_id: null, metadata: { mode, service, location, result_count: results.length }
-      });
-      return NextResponse.json({ mode, query, results, count: results.length, source: "Tavily", note: "Search results are leads, not confirmed open contracts or verified procurement invitations. Open the source and confirm details before qualifying." });
+      if (mode === "contracts") {
+        await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.marine_search", entity_type: "marine_contract_opportunity", entity_id: null, metadata: { mode, service, location, result_count: searchResults.length } });
+        return NextResponse.json({ mode, query, results: searchResults, count: searchResults.length, source: "Tavily" });
+      }
+      const candidates = filterIndividualCompanyResults(searchResults).slice(0, 8);
+      const verified = await Promise.all(candidates.map(async result => {
+        const discovery = await discoverOfficialCompanyContact(result.url, result.title + " " + result.content);
+        if (!discovery) return null;
+        const saved = await saveVerifiedDiscovery(supabase, workspaceId, user.id, result, discovery);
+        return saved ? { ...result, ...saved } : null;
+      }));
+      const results = verified.filter((item): item is NonNullable<typeof item> => !!item);
+      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.verified_company_search", entity_type: "company_research", entity_id: null, metadata: { mode, service, location, candidate_count: candidates.length, verified_count: results.length, drafts_created: results.filter(item => item.contactForm).length } });
+      return NextResponse.json({ mode, query, results, count: results.length, source: "Tavily + official-site verification", note: "Only individual companies whose official websites passed verification are returned. Drafts are created automatically when an inspectable contact form is found." });
     }
     if (action === "prepare_contact_form") {
       const companyId = clean(body?.companyResearchId, 64);
@@ -188,7 +258,7 @@ export async function PATCH(request: Request) {
       const rawValues = body?.proposedValues && typeof body.proposedValues === "object" && !Array.isArray(body.proposedValues) ? body.proposedValues : {};
       const proposedValues = Object.fromEntries(Object.entries(rawValues).slice(0, 30).map(([key, value]) => [
         clean(key, 80), clean(value, 5000)
-      ]).filter(([key, value]) => key && value));
+      ]).filter(([key]) => key));
       const update: Record<string, unknown> = { status, proposed_values: proposedValues, updated_at: new Date().toISOString() };
       if (status === "approved_for_manual_entry") { update.approved_by = user.id; update.approved_at = new Date().toISOString(); }
       if (status === "submitted_by_user") { update.submitted_by = user.id; update.submitted_at = new Date().toISOString(); update.submission_note = clean(body?.submissionNote, 1000) || "User confirmed submission on the company website."; }

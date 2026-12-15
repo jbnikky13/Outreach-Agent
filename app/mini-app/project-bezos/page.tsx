@@ -4,10 +4,10 @@ import { ensureProjectBezosTelegramSession } from "./telegram-session";
 import { buildMarineContactDraft } from "../../../lib/project-bezos/contact-form-draft";
 import { useEffect, useState } from "react";
 
-type SearchResult = { title: string; url: string; content: string; score: number };
-type Company = { id: string; company_name: string; website: string | null; industry: string | null; headquarters: string | null; description: string | null; contact_email: string | null; contact_page_url: string | null; source_urls: string[]; research_status: string; created_at: string };
+type SearchResult = { title: string; url: string; content: string; score: number; id?: string; companyName?: string; website?: string; contactUrl?: string | null; submissionMode?: string; submissionReason?: string; formFieldCount?: number };
+type Company = { id: string; company_name: string; website: string | null; industry: string | null; headquarters: string | null; description: string | null; contact_email: string | null; contact_page_url: string | null; source_urls: string[]; research_status: string; contact_channels?: {official_verified?:boolean}; created_at: string };
 type Contract = { id: string; company_name: string; title: string; service_category: string; contract_type: string; location: string | null; summary: string | null; source_url: string; status: string; qualification_notes: string | null; created_at: string };
-type ContactForm = { id: string; company_research_id: string; form_url: string; purpose: string; proposed_values: Record<string,string>; field_hints: {field:string;valueKey:string;confidence:string}[]; status: string; created_at: string };
+type ContactForm = { id: string; company_research_id: string; form_url: string; purpose: string; proposed_values: Record<string,string>; field_hints: {field:string;valueKey:string;confidence:string;name?:string;type?:string;required?:boolean;options?:string[];formAction?:string|null;method?:"GET"|"POST"|null;submissionMode?:"direct"|"manual"|"no_form";reason?:string}[]; status: string; created_at: string };
 type Profile = { businessName:string; website:string; industry:string; contactName:string; email:string; phone:string; services:string; operatingArea:string; capabilityNotes:string };
 const emptyProfile: Profile = { businessName:"", website:"", industry:"", contactName:"", email:"", phone:"", services:"", operatingArea:"", capabilityNotes:"" };
 const services = ["All manufacturing sectors","Pharmaceuticals and medical products","Food and beverage processing","Chemicals and petrochemicals","Plastics and rubber","Textiles and apparel","Electronics and electrical equipment","Automotive and components","Building materials and cement","Machinery and industrial equipment","Metals and fabrication","Packaging and paper","Consumer goods and household products","Agriculture and agro-processing","Marine and shipbuilding"];
@@ -21,6 +21,7 @@ export default function ProjectBezosPage() {
   const [location,setLocation] = useState("Nigeria and West Africa");
   const [keywords,setKeywords] = useState("manufacturer, factory, procurement, supplier registration");
   const [results,setResults] = useState<SearchResult[]>([]);
+  const [selectedCompanyId,setSelectedCompanyId] = useState("");
   const [companies,setCompanies] = useState<Company[]>([]);
   const [contracts,setContracts] = useState<Contract[]>([]);
   const [contactForms,setContactForms] = useState<ContactForm[]>([]);
@@ -89,7 +90,7 @@ export default function ProjectBezosPage() {
     const response = await fetch("/api/telegram/marine-opportunities",{cache:"no-store"});
     const data = await response.json();
     if(!response.ok) throw new Error(data.error || "Could not load Project Bezos.");
-    setCompanies(data.companies || []);
+    setCompanies((data.companies || []).filter((company: Company) => company.contact_channels?.official_verified === true));
     setContracts(data.contracts || []);
     setContactForms(data.contactForms || []);
     setFormUrls(old=> {
@@ -228,22 +229,51 @@ export default function ProjectBezosPage() {
         <label>Additional search terms<input value={keywords} onChange={e=>setKeywords(e.target.value)} placeholder="Ports, operators, locations, vessel type…"/></label>
         <button className="tg-primary" type="button" disabled={!!busy||!service.trim()||!location.trim()} onClick={search}>{busy==="search"?"Searching the web…":mode==="companies"?"Search manufacturers":"Search tenders and contracts"}</button>
       </div>
-      <p className="tg-note">Search results are unverified leads. Confirm company identity and official contact URLs on the source website.</p>
+      <p className="tg-note">Only companies that pass official-site verification appear here. Contact pages and actual form fields are inspected automatically.</p>
       {queryUsed&&<details className="tg-note"><summary>Search query used</summary><p>{queryUsed}</p></details>}
-      {results.map(result=><article className="tg-result" key={result.url}>
-        <div className="tg-result-head"><b>{result.title}</b><small>Relevance {Math.round(result.score*100)}%</small></div><p>{result.content||"No source excerpt supplied."}</p><a href={result.url} target="_blank" rel="noreferrer">Open original source</a>
-        {mode==="contracts"?<label className="tg-field">Buyer / contracting company<input value={companyNames[result.url]??""} onChange={e=>setCompanyNames(old=>({...old,[result.url]:e.target.value}))} placeholder="Confirm the buyer from the source"/></label>:<>
-          <label className="tg-field">Company name (confirm from official website)<input value={companyNames[result.url]??""} onChange={e=>setCompanyNames(old=>({...old,[result.url]:e.target.value}))} placeholder="Enter the actual company name"/></label>
-          <label className="tg-field">Official company website (optional)<input type="url" value={companyWebsites[result.url]??""} onChange={e=>setCompanyWebsites(old=>({...old,[result.url]:e.target.value}))} placeholder="https://company.com"/></label>
-          <label className="tg-field">Official contact / supplier form URL<input type="url" value={contactPages[result.url]??""} onChange={e=>setContactPages(old=>({...old,[result.url]:e.target.value}))} placeholder="https://company.com/contact"/></label>
-        </>}
-        <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>mode==="companies"?saveCompany(result):saveContract(result)}>{busy==="save:"+result.url?"Saving…":mode==="companies"?"Save company for contact-form preparation":"Save contract lead"}</button>
+      {mode==="companies" ? <div className="pb-split">
+        <div className="pb-company-list"><h3>Verified companies · {results.length}</h3>
+          {results.map(result=><button type="button" key={result.url} className={selectedCompanyId===result.id?"pb-company active":"pb-company"} onClick={()=>setSelectedCompanyId(result.id||"")}>
+            <b>{result.companyName||result.title}</b><small>{result.formFieldCount?result.formFieldCount+" form fields found":"No usable form found"}</small><small>{result.submissionMode==="direct"?"Compatible direct form":result.submissionMode==="manual"?"Manual submission":"No form"}</small>
+          </button>)}
+          {!results.length&&<p className="tg-empty">No companies passed official-site verification.</p>}
+        </div>
+        <div className="pb-selected">{(() => {
+          const selected=results.find(item=>item.id===selectedCompanyId)||results[0];
+          const form=selected?.id?contactForms.find(item=>item.company_research_id===selected.id):undefined;
+          const meta=form?.field_hints.find(item=>item.field==="__submission__");
+          const fields=form?.field_hints.filter(item=>item.field!=="__submission__")||[];
+          const values=form?(editedForms[form.id]||form.proposed_values):{};
+          if(!selected)return <p className="tg-empty">Select a verified company to inspect its contact draft.</p>;
+          return <>
+            <h3>{selected.companyName||selected.title}</h3>
+            <p className="tg-note">Official website: <a href={selected.website||selected.url} target="_blank" rel="noreferrer">{selected.website||selected.url}</a></p>
+            {selected.contactUrl&&<p className="tg-note"><a href={selected.contactUrl} target="_blank" rel="noreferrer">Open discovered contact form</a></p>}
+            {form?<>
+              <p className="tg-note">{meta?.submissionMode==="direct"?"Static same-origin form inspected. Approve the draft before submitting.":"Manual submission required: "+(meta?.reason||selected.submissionReason||"No compatible static form.")}</p>
+              {fields.map(field=><label className="tg-field" key={field.valueKey}>{field.field}{field.required?" *":""}
+                {field.type==="textarea"?<textarea rows={3} value={values[field.valueKey]||""} onChange={e=>setEditedForms(old=>({...old,[form.id]:{...values,[field.valueKey]:e.target.value}}))}/>:field.type==="select"&&field.options?.length?<select value={values[field.valueKey]||""} onChange={e=>setEditedForms(old=>({...old,[form.id]:{...values,[field.valueKey]:e.target.value}}))}><option value="">Choose…</option>{field.options.map(option=><option key={option} value={option}>{option}</option>)}</select>:<input type={["email","tel","url","number"].includes(field.type||"")?field.type:"text"} value={values[field.valueKey]||""} required={field.required} onChange={e=>setEditedForms(old=>({...old,[form.id]:{...values,[field.valueKey]:e.target.value}}))}/>}
+              </label>)}
+              <div className="tg-actions"><button className="tg-small-action" type="button" onClick={()=>updateContactForm(form,"needs_review")}>Save draft edits</button><button className="tg-small-action" type="button" onClick={()=>updateContactForm(form,"approved_for_manual_entry")}>Approve draft</button></div>
+              {form.status==="approved_for_manual_entry"&&meta?.submissionMode==="direct"&&meta.formAction?<form action={meta.formAction} method="post" target="_blank" onSubmit={event=>{const missing=fields.filter(field=>field.required&&!String(values[field.valueKey]||"").trim());if(missing.length){event.preventDefault();setError("Complete the required fields before submitting: "+missing.map(field=>field.field).join(", "));return;}if(!window.confirm("Submit this approved form to "+(selected.companyName||"the company")+"?"))event.preventDefault();}}>
+                {fields.map(field=><input key={field.valueKey} type="hidden" name={field.name||field.valueKey} value={values[field.valueKey]||""}/>)}
+                <button className="tg-primary" type="submit">Submit to company website</button>
+              </form>:form.status==="approved_for_manual_entry"?<a className="tg-small-action" href={form.form_url} target="_blank" rel="noreferrer">Open form for manual submission</a>:<p className="tg-note">Approve the draft before submitting or opening the form.</p>}
+              {form.status==="approved_for_manual_entry"&&<button className="tg-small-action" type="button" onClick={()=>confirmSubmitted(form)}>I confirm the company accepted my submission</button>}
+              <p className="tg-note">Opening the form never marks it submitted.</p>
+            </>:<p className="tg-empty">{selected.contactUrl?"Contact page found, but no usable form was detected. Use the manual contact page.":"No public contact or supplier form was found."}</p>}
+          </>;
+        })()}</div>
+      </div> : results.map(result=><article className="tg-result" key={result.url}>
+        <b>{result.title}</b><p>{result.content}</p><a href={result.url} target="_blank" rel="noreferrer">Open source</a>
+        <label className="tg-field">Buyer / contracting company<input value={companyNames[result.url]??""} onChange={e=>setCompanyNames(old=>({...old,[result.url]:e.target.value}))}/></label>
+        <button className="tg-small-action" type="button" onClick={()=>saveContract(result)}>Save contract lead</button>
       </article>)}
-      {!results.length&&<p className="tg-empty">Search to find manufacturers and their public contact or supplier-registration pages.</p>}
+      {mode==="contracts"&&!results.length&&<p className="tg-empty">Search for tenders and contracts.</p>}
     </section>
 
     <section className="tg-panel">
-      <h2>Company prospects · {companies.length}</h2><p className="tg-note">Add the official contact form URL, then prepare a reusable, editable form draft for each company.</p>
+      <h2>Verified company prospects · {companies.length}</h2><p className="tg-note">Only records verified against an official company website are shown. Each discovered usable form receives its own draft automatically.</p>
       {companies.map(company=><article className="tg-pipeline-item" key={company.id}>
         <b>{company.company_name}</b><span>{company.industry||"Manufacturing"} · {company.headquarters||"Location not confirmed"} · {statusLabel(company.research_status)}</span>
         {company.description&&<p>{company.description}</p>}
@@ -282,6 +312,7 @@ export default function ProjectBezosPage() {
       </article>)}
       {!contracts.length&&<p className="tg-empty">No contract leads saved yet.</p>}
     </section>
-    <footer className="tg-footer">Project Bezos · Contact-form drafts only · No automatic submissions, emails, bids or vendor registrations.</footer>
+    <style jsx>{".pb-split{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:12px;align-items:start}.pb-company{display:flex;flex-direction:column;gap:5px;width:100%;text-align:left;padding:10px;margin:0 0 8px;border:1px solid var(--tg-theme-hint-color,#777);border-radius:10px;background:transparent;color:inherit}.pb-company.active{border-color:var(--tg-theme-button-color,#2481cc);background:var(--tg-theme-secondary-bg-color,rgba(100,100,100,.12))}.pb-company small{opacity:.75}.pb-selected{min-width:0}.pb-split h3{font-size:1rem;margin:0 0 10px}@media(max-width:560px){.pb-split{grid-template-columns:minmax(0,1fr)}.pb-company-list{max-height:220px;overflow:auto}.pb-selected{border-top:1px solid var(--tg-theme-hint-color,#777);padding-top:12px}}"} </style>
+    <footer className="tg-footer">Project Bezos · Verified company leads · Editable drafts · Explicit user-approved submissions only.</footer>
   </main>;
 }
