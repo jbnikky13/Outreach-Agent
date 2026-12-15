@@ -94,7 +94,7 @@ export async function POST(request: Request) {
       if (!company) return NextResponse.json({ error: "That company is not in your workspace prospect list." }, { status: 404 });
       const rawValues = body?.proposedValues && typeof body.proposedValues === "object" && !Array.isArray(body.proposedValues) ? body.proposedValues : {};
       const proposedValues = Object.fromEntries(Object.entries(rawValues).slice(0, 30).map(([key, value]) => [
-        clean(key, 80), clean(value, 5000)
+        clean(key, 80), clean(value, 5000) ?? ""
       ]).filter(([key]) => key));
       const fieldHints = Array.isArray(body?.fieldHints) ? body.fieldHints.slice(0, 30).map((item: any) => ({
         field: clean(item?.field, 120), valueKey: clean(item?.valueKey, 80), confidence: item?.confidence === "high" || item?.confidence === "medium" ? item.confidence : "low"
@@ -190,10 +190,11 @@ export async function PATCH(request: Request) {
       ]).filter(([key, value]) => key && value));
       const update: Record<string, unknown> = { status, proposed_values: proposedValues, updated_at: new Date().toISOString() };
       if (status === "submitted_by_user") { update.submitted_by = user.id; update.submitted_at = new Date().toISOString(); update.submission_note = clean(body?.submissionNote, 1000) || "User confirmed submission on the company website."; }
-      const { data, error } = await supabase.from("contact_form_tasks")
+      let updateQuery = supabase.from("contact_form_tasks")
         .update(update)
-        .eq("id", formId).eq("workspace_id", workspaceId)
-        .select("id,status,proposed_values").maybeSingle();
+        .eq("id", formId).eq("workspace_id", workspaceId);
+      if (status === "submitted_by_user") updateQuery = updateQuery.eq("status", "approved_for_manual_entry");
+      const { data, error } = await updateQuery.select("id,status,proposed_values").maybeSingle();
       if (error || !data) return NextResponse.json({ error: "Could not update the contact-form draft." }, { status: 500 });
       await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.contact_form_draft_updated", entity_type: "contact_form_task", entity_id: formId, metadata: { status } });
       return NextResponse.json({ contactForm: data });
