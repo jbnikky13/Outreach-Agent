@@ -16,6 +16,8 @@ export type ApprovedJob = {
   formActionUrl: string;
   draftSha256: string;
   draftSnapshot: {
+    formUrl?: string;
+    formActionUrl?: string;
     proposedValues: Record<string, string>;
     fieldHints: FieldHint[];
     submissionMode?: string;
@@ -109,6 +111,7 @@ export function validateApprovedJob(job: ApprovedJob): string | null {
   if (!/^[0-9a-f]{64}$/.test(job.draftSha256)) return "Invalid draft fingerprint";
   if (!Number.isInteger(job.issuedAt) || Math.abs(Date.now() - job.issuedAt) > 60_000) return "Approval dispatch has expired";
   if (!isSameOriginHttps(job.formUrl, job.formActionUrl)) return "Form action must remain on the verified HTTPS origin";
+  if (job.draftSnapshot.formUrl !== job.formUrl || job.draftSnapshot.formActionUrl !== job.formActionUrl) return "The approved draft target does not match the dispatched target";
   if (job.draftSnapshot.submissionMode !== "direct") return "This form is not approved for direct browser submission";
   if (!job.draftSnapshot.proposedValues || !Array.isArray(job.draftSnapshot.fieldHints)) return "The approved draft is incomplete";
   return null;
@@ -149,4 +152,17 @@ export async function hasPublicDns(hostname: string, resolver: typeof fetch = fe
       ? !/^::|^f[cd]|^fe[89ab]|^ff/i.test(address)
       : !PRIVATE_V4.some(pattern => pattern.test(address)) && !/^2(?:2[4-9]|3\d)\./.test(address));
   } catch { return false; }
+}
+export async function verifyDraftFingerprint(job: ApprovedJob): Promise<boolean> {
+  const canonical = JSON.stringify({
+    companyName: job.draftSnapshot.companyName,
+    formUrl: job.draftSnapshot.formUrl,
+    formActionUrl: job.draftSnapshot.formActionUrl,
+    proposedValues: job.draftSnapshot.proposedValues,
+    fieldHints: job.draftSnapshot.fieldHints,
+    submissionMode: job.draftSnapshot.submissionMode
+  });
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  const actual = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  return actual === job.draftSha256;
 }
