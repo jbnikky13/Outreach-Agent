@@ -122,7 +122,7 @@ export default function ProjectBezosPage() {
     try {
       const response=await fetch("/api/telegram/marine-opportunities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save_company",companyName:name,website:companyWebsites[result.url]||"",sourceUrl:result.url,summary:result.content,industry:service,location,query:queryUsed,contactPageUrl:contactPages[result.url]||""})});
       const data=await response.json();if(!response.ok) throw new Error(data.error || "Could not save company.");
-      await load();setNotice(data.alreadySaved?"This company is already in your prospect list.":"Company prospect saved. Add or confirm its contact form URL below.");
+      await load();setNotice(data.contactForm?"Company saved and its contact-form draft was created automatically. Review it below.":data.alreadySaved?"This company is already in your prospect list. Add a verified contact-form URL to prepare its draft.":"Company prospect saved. Add a verified contact-form URL below to create its draft.");
     } catch(cause) {setError(cause instanceof Error?cause.message:"Could not save company.");}
     finally {setBusy("");}
   }
@@ -157,7 +157,7 @@ export default function ProjectBezosPage() {
     try {
       const response=await fetch("/api/telegram/marine-opportunities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"prepare_contact_form",companyResearchId:company.id,formUrl,purpose:"Introduce products or services and request the company's procurement or supplier-registration process.",proposedValues:values,fieldHints:hints})});
       const data=await response.json();if(!response.ok) throw new Error(data.error || "Could not prepare contact form.");
-      await load();setNotice("Contact-form draft prepared. Review every field and manually enter it on the company's official form.");
+      await load();setNotice("Contact-form draft prepared. Review and edit every field, then open the official form to submit.");
     } catch(cause) {setError(cause instanceof Error?cause.message:"Could not prepare contact form.");}
     finally {setBusy("");}
   }
@@ -180,6 +180,11 @@ export default function ProjectBezosPage() {
       await load();setNotice(status==="approved_for_manual_entry"?"Draft marked ready for your manual entry. Nothing was submitted.":"Contact-form draft updated.");
     } catch(cause) {setError(cause instanceof Error?cause.message:"Could not update contact-form draft.");}
     finally {setBusy("");}
+  }
+
+  async function confirmSubmitted(form:ContactForm) {
+    if(!window.confirm("Have you completed and submitted this form on the company official website? Only confirm if the website accepted your submission.")) return;
+    await updateContactForm(form,"submitted_by_user");
   }
 
   async function updateContract(item:Contract) {
@@ -251,7 +256,7 @@ export default function ProjectBezosPage() {
     </section>
 
     <section className="tg-panel">
-      <h2>Prepared contact forms · {contactForms.length}</h2><p className="tg-note">Edit each value, copy it into the matching field on the company's official website, and submit there yourself. Project Bezos never clicks Submit.</p>
+      <h2>Prepared contact forms · {contactForms.length}</h2><p className="tg-note">Drafts are created automatically when a saved prospect has a verified form URL. Edit and save your answers here, then open the official company form. Direct submission requires a company-specific verified integration; otherwise submit on the company website and confirm it here.</p>
       {contactForms.map(form=>{
         const values=editedForms[form.id]||form.proposed_values||{};
         return <article className="tg-result" key={form.id}>
@@ -259,8 +264,8 @@ export default function ProjectBezosPage() {
           <a href={form.form_url} target="_blank" rel="noreferrer">Open official contact form</a>
           <p className="tg-note">{form.purpose}</p>
           {Object.entries(values).map(([key,value])=><label className="tg-field" key={key}>{statusLabel(key)}<textarea rows={key==="message"?7:2} value={value} onChange={e=>setEditedForms(old=>({...old,[form.id]:{...values,[key]:e.target.value}}))}/><button className="tg-small-action" type="button" onClick={()=>copyValue(value)}>Copy {statusLabel(key)}</button></label>)}
-          <div className="tg-actions"><button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>updateContactForm(form,"needs_review")}>Save edits</button><button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>updateContactForm(form,"approved_for_manual_entry")}>Mark ready for manual entry</button></div>
-          <p className="tg-note">No form has been submitted. Check every field, the recipient, and the claims before submitting on the company website.</p>
+          <div className="tg-actions"><button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>updateContactForm(form,"needs_review")}>Save edits</button><button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>updateContactForm(form,"approved_for_manual_entry")}>Approve draft</button>{form.status==="approved_for_manual_entry"?<a className="tg-small-action" href={form.form_url} target="_blank" rel="noreferrer">Open form to submit</a>:<button className="tg-small-action" type="button" disabled>Approve the draft before opening the form</button>}{form.status!=="submitted_by_user"&&<button className="tg-small-action" type="button" disabled={!!busy||form.status!=="approved_for_manual_entry"} onClick={()=>confirmSubmitted(form)}>I submitted it</button>}</div>
+          <p className="tg-note">{form.status==="submitted_by_user"?"You confirmed that the company website accepted this submission.":"Review all fields and claims before submitting. Opening the form does not mark it as submitted."}</p>
         </article>;
       })}
       {!contactForms.length&&<p className="tg-empty">Your contact-form drafts will appear here after you prepare one from a saved company.</p>}
