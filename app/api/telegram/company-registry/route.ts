@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
 import { buildMarineContactDraft } from "../../../../lib/project-bezos/contact-form-draft";
 import { discoverOfficialCompanyContact } from "../../../../lib/server/company-contact-discovery";
-import { companyNameSimilarity, parseRegistryCsv, searchRegisteredCompanies, type RegistryCandidate, type RegistrySource } from "../../../../lib/server/company-registry-discovery";
+import { companyNameSimilarity, parseRegistryCsv, searchRegisteredCompanies, type RegistrySource } from "../../../../lib/server/company-registry-discovery";
 import { cleanMarineText, marineDomainOf, marinePublicHttpsUrl } from "../../../../lib/server/marine-discovery";
 
 export const runtime = "nodejs";
