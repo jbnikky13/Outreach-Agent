@@ -1,83 +1,13 @@
 import { cleanMarineText } from "./marine-discovery";
-
-export type RegistryCandidate = {
-  source: "opencorporates";
-  jurisdictionCode: string;
-  registrationNumber: string;
-  companyName: string;
-  companyStatus: string | null;
-  companyType: string | null;
-  registeredLocation: string | null;
-  registryUrl: string | null;
-};
-
-export type RegistrySearchResult = {
-  candidates: RegistryCandidate[];
-  page: number;
-  totalPages: number | null;
-  totalCount: number | null;
-};
-
-function requiredToken(): string {
-  const token = process.env.OPENCORPORATES_API_TOKEN?.trim();
-  if (!token) throw new Error("OpenCorporates is not configured. Add OPENCORPORATES_API_TOKEN to the server environment.");
-  return token;
+export type RegistrySource = "gleif" | "brreg" | "manual";
+export type RegistryCandidate = { source:RegistrySource; jurisdictionCode:string; registrationNumber:string; companyName:string; companyStatus:string|null; companyType:string|null; registeredLocation:string|null; registryUrl:string|null };
+export type RegistrySearchResult = { candidates:RegistryCandidate[]; page:number; totalPages:number|null; totalCount:number|null };
+function valid(c:RegistryCandidate):RegistryCandidate|null { const name=cleanMarineText(c.companyName,240), number=cleanMarineText(c.registrationNumber,100), jurisdiction=cleanMarineText(c.jurisdictionCode,12).toLowerCase(); if(!name||!number||!jurisdiction)return null; return {...c,companyName:name,registrationNumber:number,jurisdictionCode:jurisdiction,companyStatus:cleanMarineText(c.companyStatus,100)||null,companyType:cleanMarineText(c.companyType,100)||null,registeredLocation:cleanMarineText(c.registeredLocation,500)||null,registryUrl:c.registryUrl?.startsWith("https://")?c.registryUrl:null}; }
+export async function searchRegisteredCompanies(input:{query:string;source?:RegistrySource;page?:number}):Promise<RegistrySearchResult>{
+ const query=cleanMarineText(input.query,120); if(!query)throw new Error("Enter a company name or search term."); const page=Math.max(1,Math.min(1000,Math.floor(input.page||1))); const source=input.source||"gleif";
+ if(source==="gleif"){const url=new URL("https://api.gleif.org/api/v1/lei-records");url.searchParams.set("filter[entity.legalName]",query);url.searchParams.set("page[size]","100");url.searchParams.set("page[number]",String(page));const r=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(15000),headers:{Accept:"application/vnd.api+json"}});if(!r.ok)throw new Error("GLEIF public search failed with HTTP "+r.status+".");const p=await r.json();const candidates=(Array.isArray(p.data)?p.data:[]).flatMap((row:any)=>{const a=row.attributes||{},e=a.entity||{},reg=a.registration||{},ad=e.legalAddress||{};const c=valid({source:"gleif",jurisdictionCode:reg.legalJurisdiction||"global",registrationNumber:reg.registeredAs||row.id,companyName:e.legalName?.name||"",companyStatus:reg.status||null,companyType:e.legalForm?.id||null,registeredLocation:[...(ad.addressLines||[]),ad.city,ad.region,ad.country].filter(Boolean).join(", "),registryUrl:"https://www.gleif.org/en/lei-search"});return c?[c]:[];});const total=Number(p.meta?.pagination?.total);return {candidates,page,totalCount:Number.isFinite(total)?total:null,totalPages:Number.isFinite(total)?Math.ceil(total/100):null};}
+ if(source==="brreg"){const url=new URL("https://data.brreg.no/enhetsregisteret/api/enheter");url.searchParams.set("navn",query);url.searchParams.set("page",String(page-1));url.searchParams.set("size","100");const r=await fetch(url,{cache:"no-store",signal:AbortSignal.timeout(15000),headers:{Accept:"application/json"}});if(!r.ok)throw new Error("Norway Brønnøysund registry failed with HTTP "+r.status+".");const p=await r.json();const rows=p?._embedded?.enheter||[];const candidates=rows.flatMap((x:any)=>{const ad=x.forretningsadresse||x.postadresse||{};const c=valid({source:"brreg",jurisdictionCode:"no",registrationNumber:String(x.organisasjonsnummer||""),companyName:x.navn||"",companyStatus:x.konkurs?"bankruptcy":x.slettedato?"deleted":"active",companyType:x.organisasjonsform?.beskrivelse||x.organisasjonsform?.kode||null,registeredLocation:[...(ad.adresse||[]),ad.postnummer,ad.poststed,ad.land].filter(Boolean).join(", "),registryUrl:x.organisasjonsnummer?"https://virksomhet.brreg.no/nb/oppslag/enheter/"+encodeURIComponent(x.organisasjonsnummer):null});return c?[c]:[];});const total=Number(p.page?.totalElements);return {candidates,page,totalCount:Number.isFinite(total)?total:null,totalPages:Number.isFinite(Number(p.page?.totalPages))?Number(p.page.totalPages):null};}
+ throw new Error("Select a public registry source. User-provided files use the import action.");
 }
-
-export async function searchRegisteredCompanies(input: {
-  query: string;
-  jurisdictionCode?: string;
-  page?: number;
-}): Promise<RegistrySearchResult> {
-  const token = requiredToken();
-  const query = cleanMarineText(input.query, 120);
-  if (!query) throw new Error("Enter an industry, company name or registration number to search the registry.");
-  const page = Math.max(1, Math.min(1000, Math.floor(input.page || 1)));
-  const jurisdictionCode = cleanMarineText(input.jurisdictionCode || "ng", 12).toLowerCase();
-  const url = new URL("https://api.opencorporates.com/v0.4/companies/search");
-  url.searchParams.set("q", query);
-  url.searchParams.set("jurisdiction_code", jurisdictionCode);
-  url.searchParams.set("order", "score");
-  url.searchParams.set("per_page", "100");
-  url.searchParams.set("page", String(page));
-  const response = await fetch(url, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(15000),
-    headers: { Accept: "application/json", "User-Agent": "ProjectBezos/1.0 company prospect discovery", "X-API-TOKEN": token }
-  });
-  if (response.status === 401 || response.status === 403) throw new Error("OpenCorporates rejected the API token. Check OPENCORPORATES_API_TOKEN.");
-  if (response.status === 429) throw new Error("OpenCorporates rate limit reached. Wait before loading another registry page.");
-  if (!response.ok) throw new Error("OpenCorporates registry search failed with HTTP " + response.status + ".");
-  const payload = await response.json();
-  const results = payload?.results;
-  const entries = Array.isArray(results?.companies) ? results.companies : [];
-  const candidates: RegistryCandidate[] = entries.flatMap((entry: any) => {
-    const item = entry?.company;
-    if (!item?.name || !item?.company_number || !item?.jurisdiction_code) return [];
-    const registrationNumber = cleanMarineText(String(item.company_number), 100);
-    return [{
-      source: "opencorporates" as const,
-      jurisdictionCode: cleanMarineText(item.jurisdiction_code, 12).toLowerCase(),
-      registrationNumber,
-      companyName: cleanMarineText(item.name, 240),
-      companyStatus: cleanMarineText(item.current_status, 100) || null,
-      companyType: cleanMarineText(item.company_type, 100) || null,
-      registeredLocation: cleanMarineText(item.registered_address_in_full, 500) || null,
-      registryUrl: typeof item.opencorporates_url === "string" ? item.opencorporates_url : null
-    }];
-  });
-  const totalCount = Number.isFinite(results?.total_count) ? Number(results.total_count) : null;
-  const totalPages = Number.isFinite(results?.total_pages) ? Number(results.total_pages) : null;
-  return { candidates, page, totalPages, totalCount };
-}
-
-export function companyNameSimilarity(left: string, right: string): number {
-  const normalize = (value: string) => value.toLowerCase()
-    .replace(/\b(limited|ltd|plc|llc|incorporated|inc|company|co|group|holdings)\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/).filter(token => token.length > 2);
-  const a = new Set(normalize(left));
-  const b = new Set(normalize(right));
-  if (!a.size || !b.size) return 0;
-  const overlap = [...a].filter(token => b.has(token)).length;
-  return overlap / Math.max(1, Math.min(a.size, b.size));
-}
+export function parseRegistryCsv(csv:string,jurisdictionCode:string):RegistryCandidate[]{if(csv.length>5_000_000)throw new Error("CSV must be 5 MB or smaller.");const lines=csv.replace(/^\uFEFF/,"").split(/\r?\n/).filter(Boolean).slice(0,10001);if(lines.length<2)throw new Error("CSV needs headers and at least one company row.");const parse=(line:string)=>{const out:string[]=[];let cell="",q=false;for(let i=0;i<line.length;i++){const ch=line[i];if(ch==='"'&&q&&line[i+1]==='"'){cell+='"';i++;}else if(ch==='"')q=!q;else if(ch===","&&!q){out.push(cell.trim());cell="";}else cell+=ch;}out.push(cell.trim());return out;};const h=parse(lines[0]).map(x=>x.toLowerCase().replace(/[^a-z0-9]+/g,"_"));const pick=(r:string[],keys:string[])=>{const i=h.findIndex(x=>keys.includes(x));return i<0?"":r[i]||"";};return lines.slice(1).flatMap(line=>{const r=parse(line),name=pick(r,["company_name","name","legal_name","entity_name","company"]),number=pick(r,["registration_number","company_number","registration_id","rc_number","lei","id"]);if(!name||!number)return[];const c=valid({source:"manual",jurisdictionCode:pick(r,["jurisdiction_code","country_code","country"])||jurisdictionCode||"unknown",registrationNumber:number,companyName:name,companyStatus:pick(r,["status","company_status"])||null,companyType:pick(r,["company_type","legal_form","type"])||null,registeredLocation:pick(r,["registered_location","registered_address","address","location"])||null,registryUrl:pick(r,["registry_url","source_url","url"])||null});return c?[c]:[];});}
+export function companyNameSimilarity(left:string,right:string):number{const n=(v:string)=>v.toLowerCase().replace(/\b(limited|ltd|plc|llc|incorporated|inc|company|co|group|holdings)\b/g," ").replace(/[^a-z0-9]+/g," ").trim().split(/\s+/).filter(x=>x.length>2);const a=new Set(n(left)),b=new Set(n(right));if(!a.size||!b.size)return 0;return [...a].filter(x=>b.has(x)).length/Math.max(1,Math.min(a.size,b.size));}
