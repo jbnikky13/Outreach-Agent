@@ -1,0 +1,175 @@
+import puppeteer from "@cloudflare/puppeteer";
+import { DurableObject } from "cloudflare:workers";
+import {
+  ApprovedJob, claimOnce, classifySubmissionResult, detectManualBarrier,
+  isPublicHttpsUrl, validateApprovedJob
+} from "./security";
+
+interface Env {
+  BROWSER: Fetcher;
+  SUBMISSION_LOCK: DurableObjectNamespace;
+  APP_HMAC_SECRET: string;
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+}
+
+function hex(bytes: ArrayBuffer): string {
+  return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function verifySignature(secret: string, timestamp: string, body: string, signature: string): Promise<boolean> {
+  if (!/^\d{10,13}$/.test(timestamp) || Math.abs(Date.now() - Number(timestamp)) > 60_000 || !/^[0-9a-f]{64}$/i.test(signature)) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const expected = hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(timestamp + "." + body)));
+  return expected.length === signature.length && [...expected].reduce((acc, char, i) => acc | (char.charCodeAt(0) ^ signature[i].charCodeAt(0)), 0) === 0;
+}
+
+function selectorName(name: string): string {
+  return '[name="' + name.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"]';
+}
+
+async function runApprovedSubmission(env: Env, job: ApprovedJob) {
+  const browser = await puppeteer.launch(env.BROWSER);
+  try {
+    const page = await browser.newPage();
+    page.setDefaultNavigationTimeout(25_000);
+    page.setDefaultTimeout(8_000);
+    const origin = new URL(job.formUrl).origin;
+    await page.setRequestInterception(true);
+    page.on("request", request => {
+      try {
+        const url = new URL(request.url());
+        if (["data:", "about:"].includes(url.protocol) || url.origin === origin) void request.continue();
+        else void request.abort("blockedbyclient");
+      } catch { void request.abort("blockedbyclient"); }
+    });
+
+    const response = await page.goto(job.formUrl, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    const httpStatus = response?.status();
+    const title = await page.title();
+    const bodyText = await page.evaluate(() => (document.body?.innerText || "").slice(0, 20_000));
+    const initialHtml = await page.content();
+    const formInfo = await page.evaluate(() => {
+      const forms = [...document.forms];
+      if (forms.length !== 1) return { count: forms.length, action: "", method: "", fields: [] as Array<{name:string;type:string;required:boolean}> };
+      const form = forms[0];
+      return {
+        count: forms.length,
+        action: form.action,
+        method: (form.method || "get").toUpperCase(),
+        fields: [...form.elements].filter((el): el is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
+          el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement
+        ).map(el => ({ name: el.name, type: el instanceof HTMLTextAreaElement ? "textarea" : el instanceof HTMLSelectElement ? "select" : (el.type || "text").toLowerCase(), required: el.required }))
+      };
+    });
+    const barrier = detectManualBarrier({ url: page.url(), title, bodyText, html: initialHtml, fields: formInfo.fields });
+    if (barrier) return { status: "manual_required" as const, errorCode: "MANUAL_BARRIER", message: barrier };
+    if (formInfo.count !== 1 || formInfo.method !== "POST" || !isPublicHttpsUrl(formInfo.action) || new URL(formInfo.action).origin !== origin) {
+      return { status: "manual_required" as const, errorCode: "FORM_UNSUPPORTED", message: "Expected one static same-origin HTTPS POST form." };
+    }
+    if (formInfo.action !== job.formActionUrl) return { status: "manual_required" as const, errorCode: "FORM_CHANGED", message: "The live form action differs from the inspected and approved form action." };
+
+    const fields = job.draftSnapshot.fieldHints.filter(field => field.name && field.name !== "__submission__");
+    if (!fields.length) return { status: "manual_required" as const, errorCode: "NO_FIELD_MAP", message: "No verified field-name mapping exists for this form." };
+    const actualByName = new Map(formInfo.fields.map(field => [field.name, field]));
+    const assignments: Array<{ name: string; type: string; value: string; required: boolean }> = [];
+    for (const hint of fields) {
+      const actual = actualByName.get(hint.name!);
+      if (!actual) continue;
+      const value = job.draftSnapshot.proposedValues[hint.valueKey || hint.name!] ?? "";
+      if (actual.required && !value.trim()) return { status: "manual_required" as const, errorCode: "REQUIRED_FIELD_EMPTY", message: "A required form field has no approved value." };
+      if (value.trim()) assignments.push({ name: hint.name!, type: actual.type, value, required: actual.required });
+    }
+    const requiredMissing = formInfo.fields.filter(field => field.required && !assignments.some(item => item.name === field.name));
+    if (requiredMissing.length) return { status: "manual_required" as const, errorCode: "UNMAPPED_REQUIRED_FIELD", message: "The live form contains required fields not covered by the approved draft." };
+    if (!assignments.length) return { status: "manual_required" as const, errorCode: "NO_MATCHING_FIELDS", message: "No approved values match the live form fields." };
+
+    const fillResult = await page.evaluate((items) => {
+      const filled: string[] = [];
+      for (const item of items) {
+        const element = [...document.querySelectorAll("input,textarea,select")].find((candidate) => (candidate as HTMLInputElement).name === item.name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | undefined;
+        if (!element || element.disabled || element.readOnly) return { ok: false, failed: item.name };
+        if (element instanceof HTMLInputElement && !["text","email","tel","url","number"].includes(element.type.toLowerCase())) return { ok: false, failed: item.name };
+        if (element instanceof HTMLSelectElement) {
+          const option = [...element.options].find(option => option.value === item.value || option.textContent?.trim() === item.value);
+          if (!option) return { ok: false, failed: item.name };
+          element.value = option.value;
+        } else {
+          const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+          setter?.call(element, item.value);
+        }
+        element.dispatchEvent(new Event("input", { bubbles: true }));
+        element.dispatchEvent(new Event("change", { bubbles: true }));
+        filled.push(item.name);
+      }
+      return { ok: true, filled };
+    }, assignments);
+    if (!fillResult.ok) return { status: "manual_required" as const, errorCode: "FIELD_FILL_FAILED", message: "A field could not be safely filled; no submit action was taken." };
+
+    const beforeSubmitUrl = page.url();
+    const navPromise = page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 12_000 }).catch(() => null);
+    await page.evaluate(() => {
+      const form = document.forms[0];
+      if (!form) throw new Error("Form disappeared before submit");
+      form.requestSubmit();
+    });
+    const navResponse = await navPromise;
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    const finalUrl = page.url();
+    const finalTitle = await page.title();
+    const finalText = await page.evaluate(() => (document.body?.innerText || "").slice(0, 20_000));
+    const finalHtml = await page.content();
+    const challengeDetected = /captcha|recaptcha|hcaptcha|turnstile|verify you are human|security challenge|cf-chl-/i.test(finalTitle + " " + finalText + " " + finalHtml);
+    if (challengeDetected) return { status: "manual_required" as const, errorCode: "ANTI_BOT_AFTER_SUBMIT", message: "The site presented a human verification step. Submission is not confirmed." };
+    const result = classifySubmissionResult({
+      httpStatus: navResponse?.status() ?? httpStatus,
+      finalUrl,
+      title: finalTitle,
+      bodyText: finalText
+    });
+    if (result.status === "submitted" && finalUrl === beforeSubmitUrl && !/thank you|successfully submitted|submission (?:was )?received|message has been sent|we have received your|we'll be in touch|we will be in touch|reference number/i.test(finalHtml)) {
+      return { status: "attempted" as const, errorCode: "CONFIRMATION_UNCLEAR", message: "The confirmation could not be independently verified." };
+    }
+    return result;
+  } catch (error) {
+    return { status: "attempted" as const, errorCode: "BROWSER_EXECUTION_UNCLEAR", message: error instanceof Error ? error.message.slice(0, 240) : "Browser execution ended without a verified result." };
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+}
+
+export class SubmissionLock extends DurableObject {
+  async fetch(request: Request): Promise<Response> {
+    if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+    const body = await request.json().catch(() => null) as { submissionId?: string } | null;
+    if (!body?.submissionId || !/^[0-9a-f-]{36}$/i.test(body.submissionId)) return json({ error: "Invalid submission ID" }, 400);
+    const claimed = await claimOnce(this.ctx.storage, body.submissionId);
+    return json({ claimed }, claimed ? 200 : 409);
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/health") return json({ ok: true, service: "project-bezos-browser-worker", browserBinding: !!env.BROWSER });
+    if (request.method !== "POST" || url.pathname !== "/jobs/submit") return json({ error: "Not found" }, 404);
+    const raw = await request.text();
+    const timestamp = request.headers.get("x-pb-timestamp") || "";
+    const signature = request.headers.get("x-pb-signature") || "";
+    if (!env.APP_HMAC_SECRET || !await verifySignature(env.APP_HMAC_SECRET, timestamp, raw, signature)) return json({ error: "Unauthorized" }, 401);
+    let job: ApprovedJob;
+    try { job = JSON.parse(raw) as ApprovedJob; } catch { return json({ error: "Invalid job" }, 400); }
+    const invalid = validateApprovedJob(job);
+    if (invalid) return json({ status: "manual_required", errorCode: "JOB_REJECTED", message: invalid }, 422);
+    const lockId = env.SUBMISSION_LOCK.idFromName(job.submissionId);
+    const lock = env.SUBMISSION_LOCK.get(lockId);
+    const claim = await lock.fetch("https://submission-lock/claim", { method: "POST", body: JSON.stringify({ submissionId: job.submissionId }) });
+    if (claim.status === 409) return json({ status: "attempted", errorCode: "DUPLICATE_JOB", message: "This submission was already claimed; it will not be submitted again." }, 409);
+    if (!claim.ok) return json({ status: "failed", errorCode: "LOCK_UNAVAILABLE", message: "Could not claim the submission safely." }, 503);
+    const result = await runApprovedSubmission(env, job);
+    return json({ ...result, submissionId: job.submissionId });
+  }
+};
