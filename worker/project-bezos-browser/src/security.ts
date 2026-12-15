@@ -1,0 +1,128 @@
+export type SubmissionStatus = "submitted" | "attempted" | "failed" | "manual_required";
+
+export type FieldHint = {
+  name?: string;
+  type?: string;
+  required?: boolean;
+  valueKey?: string;
+  field?: string;
+  options?: string[];
+};
+
+export type ApprovedJob = {
+  submissionId: string;
+  workspaceId: string;
+  formUrl: string;
+  formActionUrl: string;
+  draftSha256: string;
+  draftSnapshot: {
+    proposedValues: Record<string, string>;
+    fieldHints: FieldHint[];
+    submissionMode?: string;
+    companyName?: string;
+  };
+  issuedAt: number;
+};
+
+const PRIVATE_V4 = [
+  /^0\./, /^10\./, /^127\./, /^169\.254\./, /^192\.168\./,
+  /^172\.(1[6-9]|2\d|3[01])\./, /^198\.(18|19)\./
+];
+
+export function isPublicHttpsUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || url.port && url.port !== "443") return false;
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return false;
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+      if (PRIVATE_V4.some(pattern => pattern.test(host))) return false;
+      const octets = host.split(".").map(Number);
+      if (octets.some(part => part > 255) || octets[0] >= 224) return false;
+    }
+    if (host.includes(":") && (host === "::1" || /^f[cd]|^fe[89ab]/i.test(host))) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isSameOriginHttps(formUrl: string, actionUrl: string): boolean {
+  if (!isPublicHttpsUrl(formUrl) || !isPublicHttpsUrl(actionUrl)) return false;
+  return new URL(formUrl).origin === new URL(actionUrl).origin;
+}
+
+export function detectManualBarrier(input: {
+  url: string;
+  title?: string;
+  bodyText?: string;
+  html?: string;
+  fields: Array<{ type?: string; name?: string; required?: boolean }>;
+}): string | null {
+  const signal = [input.url, input.title || "", input.bodyText || "", input.html || ""].join(" ").toLowerCase();
+  if (/captcha|recaptcha|hcaptcha|turnstile|verify you are human|security challenge|cf-chl-|cloudflare challenge/.test(signal)) {
+    return "CAPTCHA or anti-bot protection detected";
+  }
+  if (/multi.?factor|one.?time password|verification code|sign in to continue/.test(signal)) {
+    return "Authentication or verification is required";
+  }
+  if (input.fields.some(field => ["file", "checkbox", "radio", "password", "hidden", "image"].includes((field.type || "").toLowerCase()))) {
+    return "The form contains a field type that requires manual review";
+  }
+  if (/multipart\/form-data/.test(input.html || "")) return "File upload or multipart form is not supported";
+  return null;
+}
+
+export function classifySubmissionResult(input: {
+  httpStatus?: number;
+  finalUrl: string;
+  title?: string;
+  bodyText?: string;
+  challengeDetected?: boolean;
+}): { status: SubmissionStatus; evidence?: Record<string, unknown>; errorCode?: string; message?: string } {
+  if (input.challengeDetected || /captcha|recaptcha|hcaptcha|turnstile|verify you are human|security challenge/i.test((input.title || "") + " " + (input.bodyText || ""))) {
+    return { status: "manual_required", errorCode: "ANTI_BOT", message: "The site requires a human verification step." };
+  }
+  if (typeof input.httpStatus === "number" && input.httpStatus >= 400) {
+    return { status: "failed", errorCode: "FORM_HTTP_ERROR", message: "The company form returned HTTP " + input.httpStatus + "." };
+  }
+  const text = (input.title || "") + " " + (input.bodyText || "");
+  const match = text.match(/thank you|successfully submitted|submission (?:was )?received|message has been sent|we have received your|we'll be in touch|we will be in touch|reference number/i);
+  if (match) {
+    return {
+      status: "submitted",
+      evidence: {
+        type: "confirmation_text",
+        matchedSignal: match[0].toLowerCase(),
+        finalUrl: input.finalUrl,
+        httpStatus: input.httpStatus ?? null,
+        observedAt: new Date().toISOString()
+      }
+    };
+  }
+  return { status: "attempted", errorCode: "CONFIRMATION_UNCLEAR", message: "The form may have been sent, but the website did not provide a clear confirmation. Do not retry automatically." };
+}
+
+export function validateApprovedJob(job: ApprovedJob): string | null {
+  if (!/^[0-9a-f-]{36}$/i.test(job.submissionId) || !/^[0-9a-f-]{36}$/i.test(job.workspaceId)) return "Invalid submission identity";
+  if (!/^[0-9a-f]{64}$/.test(job.draftSha256)) return "Invalid draft fingerprint";
+  if (!Number.isInteger(job.issuedAt) || Math.abs(Date.now() - job.issuedAt) > 60_000) return "Approval dispatch has expired";
+  if (!isSameOriginHttps(job.formUrl, job.formActionUrl)) return "Form action must remain on the verified HTTPS origin";
+  if (job.draftSnapshot.submissionMode !== "direct") return "This form is not approved for direct browser submission";
+  if (!job.draftSnapshot.proposedValues || !Array.isArray(job.draftSnapshot.fieldHints)) return "The approved draft is incomplete";
+  return null;
+}
+
+export async function claimOnce(storage: {
+  get<T>(key: string): Promise<T | undefined>;
+  put(key: string, value: unknown): Promise<void>;
+  transaction<T>(callback: (txn: { get<T>(key: string): Promise<T | undefined>; put(key: string, value: unknown): Promise<void> }) => Promise<T>): Promise<T>;
+}, submissionId: string): Promise<boolean> {
+  return storage.transaction(async txn => {
+    const key = "submission:" + submissionId;
+    const existing = await txn.get<{ claimed: boolean }>(key);
+    if (existing?.claimed) return false;
+    await txn.put(key, { claimed: true, claimedAt: Date.now() });
+    return true;
+  });
+}
