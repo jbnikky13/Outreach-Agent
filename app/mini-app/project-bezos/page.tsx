@@ -20,7 +20,8 @@ export default function ProjectBezosPage() {
   const [service,setService] = useState("All manufacturing sectors");
   const [location,setLocation] = useState("Nigeria and West Africa");
   const [keywords,setKeywords] = useState("manufacturer, factory, procurement, supplier registration");
-  const [results,setResults] = useState<SearchResult[]>([]);\n  const [selectedCompanyId,setSelectedCompanyId] = useState("");
+  const [results,setResults] = useState<SearchResult[]>([]);
+  const [selectedCompanyId,setSelectedCompanyId] = useState("");
   const [companies,setCompanies] = useState<Company[]>([]);
   const [contracts,setContracts] = useState<Contract[]>([]);
   const [contactForms,setContactForms] = useState<ContactForm[]>([]);
@@ -311,6 +312,7 @@ export default function ProjectBezosPage() {
       </article>)}
       {!contracts.length&&<p className="tg-empty">No contract leads saved yet.</p>}
     </section>
-    <style jsx>{".pb-split{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:12px;align-items:start}.pb-company{display:flex;flex-direction:column;gap:5px;width:100%;text-align:left;padding:10px;margin:0 0 8px;border:1px solid var(--tg-theme-hint-color,#777);border-radius:10px;background:transparent;color:inherit}.pb-company.active{border-color:var(--tg-theme-button-color,#2481cc);background:var(--tg-theme-secondary-bg-color,rgba(100,100,100,.12))}.pb-company small{opacity:.75}.pb-selected{min-width:0}.pb-split h3{font-size:1rem;margin:0 0 10px}@media(max-width:560px){.pb-split{grid-template-columns:minmax(0,1fr)}.pb-company-list{max-height:220px;overflow:auto}.pb-selected{border-top:1px solid var(--tg-theme-hint-color,#777);padding-top:12px}}"} </style>\n    <footer className="tg-footer">Project Bezos · Verified company leads · Editable drafts · Explicit user-approved submissions only.</footer>
+    <style jsx>{".pb-split{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:12px;align-items:start}.pb-company{display:flex;flex-direction:column;gap:5px;width:100%;text-align:left;padding:10px;margin:0 0 8px;border:1px solid var(--tg-theme-hint-color,#777);border-radius:10px;background:transparent;color:inherit}.pb-company.active{border-color:var(--tg-theme-button-color,#2481cc);background:var(--tg-theme-secondary-bg-color,rgba(100,100,100,.12))}.pb-company small{opacity:.75}.pb-selected{min-width:0}.pb-split h3{font-size:1rem;margin:0 0 10px}@media(max-width:560px){.pb-split{grid-template-columns:minmax(0,1fr)}.pb-company-list{max-height:220px;overflow:auto}.pb-selected{border-top:1px solid var(--tg-theme-hint-color,#777);padding-top:12px}}"} </style>
+    <footer className="tg-footer">Project Bezos · Verified company leads · Editable drafts · Explicit user-approved submissions only.</footer>
   </main>;
 }
