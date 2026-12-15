@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildMarineSearchQuery, cleanMarineText, inferMarineContractType,
+  buildManufacturingSearchQuery, buildMarineSearchQuery, cleanMarineText, inferMarineContractType,
   marineContractStatuses, marineDomainOf, marinePublicHttpsUrl
 } from "../lib/server/marine-discovery";
 
@@ -47,7 +47,7 @@ test("pipeline statuses are controlled and text input is bounded", () => {
 
 import { buildMarineContactDraft } from "../lib/project-bezos/contact-form-draft";
 
-test("marine contact form drafts expose missing facts instead of inventing capabilities", () => {
+test("company contact form drafts expose missing facts instead of inventing capabilities", () => {
   const draft = buildMarineContactDraft("Example Offshore", { businessName: "MarineCo", contactName: "A Person" });
   assert.match(draft.subject, /Example Offshore/);
   assert.match(draft.message, /\[ADD ONLY THE MARINE SERVICES YOU CAN DELIVER OR ARRANGE\]/);
@@ -56,7 +56,7 @@ test("marine contact form drafts expose missing facts instead of inventing capab
   assert.doesNotMatch(draft.message, /owns a vessel|certified operator|has a fleet/i);
 });
 
-test("marine contact form drafts use only the supplied business profile facts", () => {
+test("company contact form drafts use only the supplied business profile facts", () => {
   const draft = buildMarineContactDraft("Example Offshore", {
     businessName: "MarineCo", contactName: "A Person", email: "ops@example.com", phone: "+2348000000000",
     services: "Tugboat charter and port support", operatingArea: "Onne and Port Harcourt", capabilityNotes: "Can coordinate local port logistics"
@@ -68,9 +68,26 @@ test("marine contact form drafts use only the supplied business profile facts", 
   assert.equal(draft.values.phone, "+2348000000000");
 });
 
-test("all marine services search expands across every listed service category", () => {
+test("all marine services search remains available as a manufacturing subcategory", () => {
   const query = buildMarineSearchQuery({ mode: "companies", service: "All marine services", location: "Nigeria" });
   for (const category of ["offshore support vessel charter", "tugboats and barges", "ship chandling and marine supplies", "port and terminal support", "vessel maintenance and repair", "mooring and towing", "diving and subsea support", "marine equipment procurement", "crew supply and manning", "waste management and environmental services"]) {
     assert.match(query, new RegExp(category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
   }
+});
+
+test("manufacturing company discovery covers diverse sectors and official supplier pages", () => {
+  const query = buildManufacturingSearchQuery({ mode: "companies", service: "All manufacturing sectors", location: "Nigeria", keywords: "Lagos factories" });
+  for (const sector of ["pharmaceuticals", "food and beverage", "chemicals", "plastics", "textiles", "electronics", "automotive", "building materials", "machinery", "metals", "packaging", "agro-processing"]) {
+    assert.match(query, new RegExp(sector, "i"));
+  }
+  assert.match(query, /supplier\/vendor registration/i);
+  assert.match(query, /public contact forms/i);
+});
+
+test("manufacturing procurement discovery searches tenders, RFQs and vendor registration", () => {
+  const query = buildManufacturingSearchQuery({ mode: "contracts", service: "pharmaceuticals and medical products", location: "West Africa" });
+  assert.match(query, /tenders, RFQs, EOIs, vendor registration/i);
+  assert.match(query, /contract manufacturing/i);
+  assert.match(query, /raw-material supply/i);
+  assert.doesNotMatch(query, /job vacancy|employment application/i);
 });
