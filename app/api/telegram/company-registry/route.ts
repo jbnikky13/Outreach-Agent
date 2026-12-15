@@ -132,7 +132,7 @@ async function saveVerifiedCompany(supabase: any, workspaceId: string, userId: s
     .eq("workspace_id", workspaceId).eq("company_research_id", company.id).eq("form_url", discovery.contactUrl).maybeSingle();
   if (already?.id) return { companyId: company.id, draftCreated: false, contactFound: true };
   const { data: profile } = await supabase.from("company_profiles")
-    .select("company_name,contact_person,contact_email,contact_phone,products_services,operating_regions,description")
+    .select("company_name,contact_person,contact_email,contact_phone,products_services,operating_regions,description,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message")
     .eq("workspace_id", workspaceId).maybeSingle();
   const facts = {
     businessName: profile?.company_name || "",
@@ -155,7 +155,7 @@ async function saveVerifiedCompany(supabase: any, workspaceId: string, userId: s
     else if (/subject|title/.test(key)) value = generic.subject;
     else if (/message|enquir|comment|description/.test(key)) value = generic.message;
     else if (/product|service|capabilit/.test(key)) value = facts.services;
-    else if (/location|region|country|address/.test(key)) value = facts.operatingArea;
+    else if (/location|region/.test(key)) value = facts.operatingArea;
     proposedValues[field.name] = value || (field.required ? "[REVIEW AND COMPLETE THIS REQUIRED FIELD]" : "");
     return { field: field.label, valueKey: field.name, name: field.name, type: field.type, required: field.required, options: field.options || [], confidence: value ? "high" : "low" };
   });
