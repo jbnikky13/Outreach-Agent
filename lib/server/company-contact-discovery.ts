@@ -21,7 +21,7 @@ const CONTACT_LINK = /\b(contact|contact us|get in touch|supplier|vendor|procure
 
 function decode(value: string): string {
   return value.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, " ");
+    .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">");
 }
 function stripTags(value: string): string {
   return decode(value.replace(/<script\b[\s\S]*?<\/script>/gi, " ").replace(/<style\b[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
@@ -106,8 +106,10 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
     }
     if (!fields.length) continue;
     const antiBot = /captcha|recaptcha|hcaptcha|turnstile|cloudflare challenge|data-sitekey|grecaptcha|__next|react|vue|angular/i.test(block + html.slice(0, 12000));
-    const unsupported = fields.some(field => ["file","password","date","datetime-local"].includes(field.type));
-    return { action, method, fields: fields.slice(0, 40), manualReason: antiBot ? "CAPTCHA, anti-bot or dynamic form behaviour detected" : unsupported ? "Unsupported form field requirements detected" : null };
+    const hiddenVerification = /<input\\b[^>]*type=["']hidden["']/i.test(block);
+    const unsupported = fields.some(field => !["text","email","tel","url","number","textarea","select"].includes(field.type));
+    const multipart = /enctype=["']multipart\\/form-data["']/i.test(open);
+    return { action, method, fields: fields.slice(0, 40), manualReason: antiBot ? "CAPTCHA, anti-bot or dynamic form behaviour detected" : hiddenVerification ? "Hidden verification or session fields are required" : multipart || unsupported ? "Unsupported form field or upload requirements detected" : null };
   }
   return null;
 }
