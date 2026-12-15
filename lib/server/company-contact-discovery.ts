@@ -106,9 +106,9 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
     }
     if (!fields.length) continue;
     const antiBot = /captcha|recaptcha|hcaptcha|turnstile|cloudflare challenge|data-sitekey|grecaptcha|__next|react|vue|angular/i.test(block + html.slice(0, 12000));
-    const hiddenVerification = /<input\\b[^>]*type=["']hidden["']/i.test(block);
+    const hiddenVerification = /<input\b[^>]*type=["']hidden["']/i.test(block);
     const unsupported = fields.some(field => !["text","email","tel","url","number","textarea","select"].includes(field.type));
-    const multipart = /enctype=["']multipart\\/form-data["']/i.test(open);
+    const multipart = /enctype=["']multipart\/form-data["']/i.test(open);
     return { action, method, fields: fields.slice(0, 40), manualReason: antiBot ? "CAPTCHA, anti-bot or dynamic form behaviour detected" : hiddenVerification ? "Hidden verification or session fields are required" : multipart || unsupported ? "Unsupported form field or upload requirements detected" : null };
   }
   return null;
