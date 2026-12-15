@@ -70,11 +70,15 @@ test("prefers the platform-normalized real-ip header", () => {
   assert.equal(getTelegramRateLimitAddress(request), "203.0.113.13");
 });
 
-test("uses direct Telegram verification when Production has no bridge URL, even if its shared secret exists", () => {
-  assert.equal(shouldUseTelegramIdentityBridge(undefined), false);
-  assert.equal(shouldUseTelegramIdentityBridge("   "), false);
+test("Production always verifies Telegram initData locally, even if a bridge URL is configured", () => {
+  assert.equal(shouldUseTelegramIdentityBridge("production"), false);
 });
 
-test("uses the protected remote identity bridge when a bridge URL is configured", () => {
-  assert.equal(shouldUseTelegramIdentityBridge("https://production.example/api/telegram/identity-bridge"), true);
+test("Preview alone uses the protected remote identity bridge", () => {
+  assert.equal(shouldUseTelegramIdentityBridge("preview"), true);
+});
+
+test("local development verifies Telegram initData locally", () => {
+  assert.equal(shouldUseTelegramIdentityBridge(undefined), false);
+  assert.equal(shouldUseTelegramIdentityBridge("development"), false);
 });

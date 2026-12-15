@@ -8,7 +8,7 @@ export function isValidTelegramBridgeSecret(supplied: string, expected: string):
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-/** Only a configured bridge URL selects remote verification; a shared secret alone does not. */
-export function shouldUseTelegramIdentityBridge(bridgeUrl: string | undefined): boolean {
-  return Boolean(bridgeUrl?.trim());
+/** The private identity bridge is exclusively for Preview; Production verifies Telegram directly. */
+export function shouldUseTelegramIdentityBridge(deploymentEnvironment: string | undefined): boolean {
+  return deploymentEnvironment === "preview";
 }
