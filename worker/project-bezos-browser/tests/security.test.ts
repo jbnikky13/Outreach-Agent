@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { claimOnce, classifySubmissionResult, detectManualBarrier, isPublicHttpsUrl, isSameOriginHttps, validateApprovedJob } from "../src/security";
+import { claimOnce, classifySubmissionResult, detectManualBarrier, hasPublicDns, isPublicHttpsUrl, isSameOriginHttps, validateApprovedJob, verifyDraftFingerprint } from "../src/security";
 
 test("accepts public HTTPS URLs and rejects unsafe targets", () => {
   assert.equal(isPublicHttpsUrl("https://supplier.example/contact"), true);
@@ -40,6 +40,23 @@ test("one submission ID can only be claimed once", async () => {
   assert.equal(await claimOnce(storage,"11111111-1111-4111-8111-111111111111"),false);
 });
 
+test("DNS resolution rejects private and accepts public answers", async () => {
+  const publicResolver = async () => new Response(JSON.stringify({Answer:[{type:1,data:"93.184.216.34"}]}),{status:200});
+  const privateResolver = async () => new Response(JSON.stringify({Answer:[{type:1,data:"10.0.0.7"}]}),{status:200});
+  assert.equal(await hasPublicDns("supplier.example",publicResolver as typeof fetch),true);
+  assert.equal(await hasPublicDns("supplier.example",privateResolver as typeof fetch),false);
+});
+
+test("approved fingerprint matches only the exact snapshot", async () => {
+  const snapshot = {companyName:"Supplier",formUrl:"https://supplier.example/contact",formActionUrl:"https://supplier.example/send",proposedValues:{name:"Test"},fieldHints:[{name:"name",valueKey:"name"}],submissionMode:"direct"};
+  const canonical = JSON.stringify(snapshot);
+  const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(canonical));
+  const hash = [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,"0")).join("");
+  const job = {submissionId:"11111111-1111-4111-8111-111111111111",workspaceId:"22222222-2222-4222-8222-222222222222",formUrl:snapshot.formUrl,formActionUrl:snapshot.formActionUrl,draftSha256:hash,draftSnapshot:snapshot,issuedAt:Date.now()};
+  assert.equal(await verifyDraftFingerprint(job),true);
+  assert.equal(await verifyDraftFingerprint({...job,draftSnapshot:{...snapshot,proposedValues:{name:"Changed"}}}),false);
+});
+
 test("rejects stale, non-direct, or cross-origin approval jobs", () => {
   const base = {
     submissionId:"11111111-1111-4111-8111-111111111111",
@@ -47,7 +64,7 @@ test("rejects stale, non-direct, or cross-origin approval jobs", () => {
     formUrl:"https://supplier.example/contact",
     formActionUrl:"https://supplier.example/send",
     draftSha256:"a".repeat(64),
-    draftSnapshot:{ proposedValues:{name:"Test"}, fieldHints:[{name:"name",valueKey:"name"}], submissionMode:"direct" },
+    draftSnapshot:{ companyName:"Supplier", formUrl:"https://supplier.example/contact", formActionUrl:"https://supplier.example/send", proposedValues:{name:"Test"}, fieldHints:[{name:"name",valueKey:"name"}], submissionMode:"direct" },
     issuedAt:Date.now()
   };
   assert.equal(validateApprovedJob(base),null);
