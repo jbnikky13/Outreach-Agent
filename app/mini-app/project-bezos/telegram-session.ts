@@ -63,7 +63,7 @@ export async function ensureProjectBezosTelegramSession(): Promise<TelegramSessi
   if (!response.ok || !payload.authenticated || !payload.workspaceId || !payload.role) {
     const message = payload.error || "Telegram sign-in could not be completed.";
     if (response.status === 403 && /not linked/i.test(message)) {
-      throw new Error("Your Telegram account is not linked yet. Sign in to Outreach Agent on the web, generate a Telegram link code in Settings, then send /link YOUR_CODE to the bot. After linking, reopen Project Bezos.");
+      throw new Error("Your Telegram account could not be connected to its private workspace. Close and reopen the Mini App.");
     }
     throw new Error(message);
   }
