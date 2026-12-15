@@ -104,6 +104,10 @@ export default function ProjectBezosPage() {
       .catch(cause=>setError(cause instanceof Error?cause.message:"Could not authenticate Project Bezos."));
   },[]);
 
+  const googleSearchQuery = mode === "companies"
+    ? ["manufacturer", service !== "All manufacturing sectors" ? service : "", location, keywords, "official company website contact supplier registration"].filter(Boolean).join(" ")
+    : ["tenders procurement contracts", service, location, keywords].filter(Boolean).join(" ");
+
   async function search() {
     setBusy("search");setError("");setNotice("");setResults([]);
     try {
@@ -232,6 +236,8 @@ export default function ProjectBezosPage() {
         <label>Target geography<input value={location} onChange={e=>setLocation(e.target.value)}/></label>
         <label>Additional search terms<input value={keywords} onChange={e=>setKeywords(e.target.value)} placeholder="Ports, operators, locations, vessel type…"/></label>
         <button className="tg-primary" type="button" disabled={!!busy||!service.trim()||!location.trim()} onClick={search}>{busy==="search"?"Searching the web…":mode==="companies"?"Search manufacturers":"Search tenders and contracts"}</button>
+        <a className="tg-small-action" href={`https://www.google.com/search?q=${encodeURIComponent(googleSearchQuery)}`} target="_blank" rel="noreferrer">Open Google Search for these criteria</a>
+        <p className="tg-note">Google opens separately for manual research. Results are not imported or verified automatically; add any candidate only after checking its official website and evidence.</p>
       </div>
       <p className="tg-note">Only companies that pass official-site verification appear here. Contact pages and actual form fields are inspected automatically.</p>
       {queryUsed&&<details className="tg-note"><summary>Search query used</summary><p>{queryUsed}</p></details>}
