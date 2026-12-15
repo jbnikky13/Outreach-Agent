@@ -9,6 +9,12 @@ function clean(value: unknown, max = 4000): string | null {
   return normalized ? normalized.slice(0, max) : null;
 }
 
+function cleanMessage(value: unknown, max = 2000): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.replace(/\r\n?/g, "\n").trim();
+  return normalized ? normalized.slice(0, max) : null;
+}
+
 function responseError(message: string, status: number) {
   return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
 }
@@ -18,7 +24,7 @@ export async function GET(request: Request) {
   if (!access.ok) return responseError(access.error, access.status);
   const { data, error } = await access.context.supabase
     .from("company_profiles")
-    .select("company_name,website,industry,description,headquarters,contact_person,contact_email,contact_phone,products_services,operating_regions,manufacturing_categories")
+    .select("company_name,website,industry,description,headquarters,contact_person,contact_email,contact_phone,products_services,operating_regions,manufacturing_categories,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message")
     .eq("workspace_id", access.context.workspaceId)
     .maybeSingle();
 
@@ -56,6 +62,12 @@ export async function PUT(request: Request) {
     products_services: clean(body.products_services, 4000),
     operating_regions: clean(body.operating_regions, 1000),
     manufacturing_categories: categories,
+    contact_country: clean(body.contact_country, 100),
+    contact_street_address: clean(body.contact_street_address, 500),
+    contact_city: clean(body.contact_city, 160),
+    contact_state: clean(body.contact_state, 160),
+    contact_zip_code: clean(body.contact_zip_code, 40),
+    default_contact_message: cleanMessage(body.default_contact_message),
     updated_at: new Date().toISOString()
   };
 
@@ -66,7 +78,7 @@ export async function PUT(request: Request) {
   const { data, error } = await access.context.supabase
     .from("company_profiles")
     .upsert(profile, { onConflict: "workspace_id" })
-    .select("company_name,website,industry,description,headquarters,contact_person,contact_email,contact_phone,products_services,operating_regions,manufacturing_categories,updated_at")
+    .select("company_name,website,industry,description,headquarters,contact_person,contact_email,contact_phone,products_services,operating_regions,manufacturing_categories,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message,updated_at")
     .single();
 
   if (error || !data) {

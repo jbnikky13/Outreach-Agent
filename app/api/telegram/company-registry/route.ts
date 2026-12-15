@@ -132,30 +132,36 @@ async function saveVerifiedCompany(supabase: any, workspaceId: string, userId: s
     .eq("workspace_id", workspaceId).eq("company_research_id", company.id).eq("form_url", discovery.contactUrl).maybeSingle();
   if (already?.id) return { companyId: company.id, draftCreated: false, contactFound: true };
   const { data: profile } = await supabase.from("company_profiles")
-    .select("company_name,contact_person,contact_email,contact_phone,products_services,operating_regions,description")
+    .select("company_name,contact_person,contact_email,contact_phone,products_services,operating_regions,description,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message")
     .eq("workspace_id", workspaceId).maybeSingle();
   const facts = {
-    businessName: profile?.company_name || "",
-    contactName: profile?.contact_person || "",
-    email: profile?.contact_email || "",
-    phone: profile?.contact_phone || "",
-    services: profile?.products_services || "",
-    operatingArea: profile?.operating_regions || "",
+    businessName: profile?.company_name || "", contactName: profile?.contact_person || "",
+    country: profile?.contact_country || "", streetAddress: profile?.contact_street_address || "",
+    city: profile?.contact_city || "", state: profile?.contact_state || "", zipCode: profile?.contact_zip_code || "",
+    email: profile?.contact_email || "", phone: profile?.contact_phone || "",
+    inquiryMessage: typeof profile?.default_contact_message === "string" ? profile.default_contact_message : "",
+    services: profile?.products_services || "", operatingArea: profile?.operating_regions || "",
     capabilityNotes: profile?.description || ""
   };
-  const generic = buildMarineContactDraft(discovery.companyName, facts).values;
+  const genericDraft = buildMarineContactDraft(discovery.companyName, facts);
+  const generic = genericDraft.values;
   const proposedValues: Record<string,string> = {};
   const hints = discovery.fields.map(field => {
     const key = (field.name + " " + field.label).toLowerCase();
     let value = "";
     if (/e.?mail/.test(key)) value = facts.email;
     else if (/phone|mobile|telephone/.test(key)) value = facts.phone;
-    else if (/contact.?name|full.?name|first.?name|last.?name|your.?name/.test(key)) value = facts.contactName;
+    else if (/country/.test(key)) value = facts.country;
+    else if (/zip|postal/.test(key)) value = facts.zipCode;
+    else if (/city|town/.test(key)) value = facts.city;
+    else if (/state|province|county/.test(key)) value = facts.state;
+    else if (/street|address|address.?line/.test(key)) value = facts.streetAddress;
+    else if (/contact.?name|full.?name|first.?name|last.?name|your.?name|^name$/.test(key)) value = facts.contactName;
     else if (/company|organisation|organization|business.?name/.test(key)) value = facts.businessName;
-    else if (/subject|title/.test(key)) value = generic.subject;
+    else if (/subject|title/.test(key)) value = genericDraft.subject;
     else if (/message|enquir|comment|description/.test(key)) value = generic.message;
     else if (/product|service|capabilit/.test(key)) value = facts.services;
-    else if (/location|region|country|address/.test(key)) value = facts.operatingArea;
+    else if (/location|region/.test(key)) value = facts.operatingArea;
     proposedValues[field.name] = value || (field.required ? "[REVIEW AND COMPLETE THIS REQUIRED FIELD]" : "");
     return { field: field.label, valueKey: field.name, name: field.name, type: field.type, required: field.required, options: field.options || [], confidence: value ? "high" : "low" };
   });
