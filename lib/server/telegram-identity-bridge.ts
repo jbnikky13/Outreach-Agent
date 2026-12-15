@@ -7,3 +7,8 @@ export function isValidTelegramBridgeSecret(supplied: string, expected: string):
   const right = Buffer.from(expected, "utf8");
   return left.length === right.length && timingSafeEqual(left, right);
 }
+
+/** Only a configured bridge URL selects remote verification; a shared secret alone does not. */
+export function shouldUseTelegramIdentityBridge(bridgeUrl: string | undefined): boolean {
+  return Boolean(bridgeUrl?.trim());
+}
