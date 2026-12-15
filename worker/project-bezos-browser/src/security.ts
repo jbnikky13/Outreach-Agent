@@ -87,7 +87,7 @@ export function classifySubmissionResult(input: {
     return { status: "failed", errorCode: "FORM_HTTP_ERROR", message: "The company form returned HTTP " + input.httpStatus + "." };
   }
   const text = (input.title || "") + " " + (input.bodyText || "");
-  const match = text.match(/thank you|successfully submitted|submission (?:was )?received|message has been sent|we have received your|we'll be in touch|we will be in touch|reference number/i);
+  const match = text.match(/thank you|successfully submitted|submission (?:was )?received|message (?:has been )?(?:sent|received)|we have received your|we'll be in touch|we will be in touch|reference number/i);
   if (match) {
     return {
       status: "submitted",
@@ -125,4 +125,22 @@ export async function claimOnce(storage: {
     await txn.put(key, { claimed: true, claimedAt: Date.now() });
     return true;
   });
+}
+
+export async function hasPublicDns(hostname: string, resolver: typeof fetch = fetch): Promise<boolean> {
+  const host = hostname.replace(/^\\[|\\]$/g, "");
+  if (host.includes(":") || /^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(host)) return isPublicHttpsUrl("https://" + host);
+  try {
+    const results = await Promise.all(["A", "AAAA"].map(async type => {
+      const response = await resolver("https://cloudflare-dns.com/dns-query?name=" + encodeURIComponent(host) + "&type=" + type, { headers: { accept: "application/dns-json" }, signal: AbortSignal.timeout(5000) });
+      if (!response.ok) return [];
+      const payload = await response.json() as { Answer?: Array<{ data?: string }> };
+      return (payload.Answer || []).map(answer => answer.data || "").filter(Boolean);
+    }));
+    const addresses = results.flat();
+    if (!addresses.length) return false;
+    return addresses.every(address => address.includes(":")
+      ? !/^::|^f[cd]|^fe[89ab]|^ff/i.test(address)
+      : !PRIVATE_V4.some(pattern => pattern.test(address)) && !/^2(?:2[4-9]|3\\d)\\./.test(address));
+  } catch { return false; }
 }
