@@ -189,7 +189,7 @@ export async function POST(request: Request) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ commands: [
           { command: "start", description: "Open Project Bezos" },
-          { command: "help", description: "Show Project Bezos help" }
+          { command: "help", description: "Show Project Bezos help" },\n          { command: "submissions", description: "View contact-form submission history" }
         ] })
       });
       const commandResult = await commandResponse.json().catch(() => ({}));
@@ -244,6 +244,31 @@ export async function POST(request: Request) {
       .select("role").eq("workspace_id", account.workspace_id).eq("user_id", account.user_id).maybeSingle();
     if (!membership) {
       await reply(chatId, "Your workspace membership is no longer active. Contact the workspace administrator.");
+      return NextResponse.json({ ok: true });
+    }
+
+    if (text === "/submissions" || text === "/submissions@OutreachAgentz_bot") {
+      const { data: submissions, error: submissionsError } = await supabase
+        .from("company_form_submissions")
+        .select("id,status,form_url,created_at,submitted_at,company_research(company_name)")
+        .eq("workspace_id", account.workspace_id)
+        .order("created_at", { ascending: false })
+        .limit(10);
+      if (submissionsError) {
+        await reply(chatId, "Submission history is not available yet. The submission-tracking migration must be applied first.");
+        return NextResponse.json({ ok: true });
+      }
+      if (!submissions?.length) {
+        await reply(chatId, "No contact-form submissions have been recorded for this workspace yet.");
+        return NextResponse.json({ ok: true });
+      }
+      const lines = submissions.map((item: any, index: number) => {
+        const company = Array.isArray(item.company_research) ? item.company_research[0]?.company_name : item.company_research?.company_name;
+        const status = String(item.status || "unknown").replace(/_/g, " ").toUpperCase();
+        const date = new Date(item.submitted_at || item.created_at).toLocaleString("en-GB", { timeZone: "UTC" }) + " UTC";
+        return (index + 1) + ". " + (company || "Company") + " — " + status + "\\n" + date + "\\n" + item.form_url;
+      });
+      await reply(chatId, "PROJECT BEZOS · RECENT FORM SUBMISSIONS\\n\\n" + lines.join("\\n\\n") + "\\n\\nSUBMITTED means confirmation evidence was recorded. ATTEMPTED is not confirmed; MANUAL REQUIRED needs your action.");
       return NextResponse.json({ ok: true });
     }
 
