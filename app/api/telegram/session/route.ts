@@ -40,7 +40,9 @@ function reject(message: string, status: number) {
 async function resolveTelegramIdentity(initData: string, botToken: string) {
   const bridgeUrl = process.env.TELEGRAM_IDENTITY_BRIDGE_URL?.trim();
   const bridgeSecret = process.env.TELEGRAM_IDENTITY_BRIDGE_SECRET?.trim();
-  // Production has the shared secret so Preview can call its verifier. Without a bridge URL,\n  // Production must validate Telegram initData directly instead of treating that secret\n  // as a partially configured outbound bridge.\n  if (!shouldUseTelegramIdentityBridge(bridgeUrl)) return validateTelegramWebAppInitData(initData, botToken);
+  // Production must always verify initData locally with its bot token. Only Preview
+  // uses the protected Production bridge, regardless of inherited or stale URL values.
+  if (!shouldUseTelegramIdentityBridge(process.env.VERCEL_ENV)) return validateTelegramWebAppInitData(initData, botToken);
   if (!bridgeUrl || !bridgeSecret || bridgeSecret.length < 32) {
     throw new Error("Telegram identity bridge is not fully configured.");
   }
