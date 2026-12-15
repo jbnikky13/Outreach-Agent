@@ -1,6 +1,7 @@
 "use client";
 
 import { ensureProjectBezosTelegramSession } from "./telegram-session";
+import RegistryDiscoveryPanel from "./registry-discovery-panel";
 import { buildMarineContactDraft } from "../../../lib/project-bezos/contact-form-draft";
 import { useEffect, useState } from "react";
 
@@ -271,6 +272,8 @@ export default function ProjectBezosPage() {
       </article>)}
       {mode==="contracts"&&!results.length&&<p className="tg-empty">Search for tenders and contracts.</p>}
     </section>
+
+    <RegistryDiscoveryPanel sector={service} location={location} />
 
     <section className="tg-panel">
       <h2>Verified company prospects · {companies.length}</h2><p className="tg-note">Only records verified against an official company website are shown. Each discovered usable form receives its own draft automatically.</p>
