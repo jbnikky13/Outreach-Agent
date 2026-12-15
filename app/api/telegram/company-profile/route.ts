@@ -39,7 +39,7 @@ export async function PUT(request: Request) {
     return responseError("A company profile is required.", 400);
   }
 
-  const categories = Array.isArray(body.manufacturing_categories)
+  const categories = Array.isArray(body.manufacturing_categories,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message)
     ? [...new Set(body.manufacturing_categories.filter((value: unknown): value is string => typeof value === "string").map((value: string) => value.trim().slice(0, 80)).filter(Boolean))].slice(0, 20)
     : [];
 
@@ -56,6 +56,12 @@ export async function PUT(request: Request) {
     products_services: clean(body.products_services, 4000),
     operating_regions: clean(body.operating_regions, 1000),
     manufacturing_categories: categories,
+    contact_country: clean(body.contact_country, 100),
+    contact_street_address: clean(body.contact_street_address, 500),
+    contact_city: clean(body.contact_city, 160),
+    contact_state: clean(body.contact_state, 160),
+    contact_zip_code: clean(body.contact_zip_code, 40),
+    default_contact_message: clean(body.default_contact_message, 2000),
     updated_at: new Date().toISOString()
   };
 
