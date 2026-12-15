@@ -1,7 +1,7 @@
 import puppeteer from "@cloudflare/puppeteer";
 import {
   ApprovedJob, claimOnce, classifySubmissionResult, detectManualBarrier,
-  hasPublicDns, isPublicHttpsUrl, validateApprovedJob
+  hasPublicDns, isPublicHttpsUrl, validateApprovedJob, verifyDraftFingerprint
 } from "./security";
 
 interface Env {
@@ -105,6 +105,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
     if (!fillResult.ok) return { status: "manual_required" as const, errorCode: "FIELD_FILL_FAILED", message: "A field could not be safely filled; no submit action was taken." };
 
     const beforeSubmitUrl = page.url();
+    const hadConfirmationBeforeSubmit = /thank you|successfully submitted|submission (?:was )?received|message (?:has been )?(?:sent|received)|we have received your|we'll be in touch|we will be in touch|reference number/i.test(title + " " + bodyText);
     const navPromise = page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 12_000 }).catch(() => null);
     await page.evaluate(() => {
       const form = document.forms[0];
@@ -125,7 +126,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
       title: finalTitle,
       bodyText: finalText
     });
-    if (result.status === "submitted" && finalUrl === beforeSubmitUrl && !/thank you|successfully submitted|submission (?:was )?received|message has been sent|we have received your|we'll be in touch|we will be in touch|reference number/i.test(finalHtml)) {
+    if (result.status === "submitted" && hadConfirmationBeforeSubmit && finalUrl === beforeSubmitUrl) {
       return { status: "attempted" as const, errorCode: "CONFIRMATION_UNCLEAR", message: "The confirmation could not be independently verified." };
     }
     return result;
@@ -161,6 +162,7 @@ export default {
     try { job = JSON.parse(raw) as ApprovedJob; } catch { return json({ error: "Invalid job" }, 400); }
     const invalid = validateApprovedJob(job);
     if (invalid) return json({ status: "manual_required", errorCode: "JOB_REJECTED", message: invalid }, 422);
+    if (!await verifyDraftFingerprint(job)) return json({ status: "manual_required", errorCode: "DRAFT_HASH_MISMATCH", message: "The dispatched draft does not match its approved fingerprint." }, 422);
     if (!await hasPublicDns(new URL(job.formUrl).hostname)) return json({ status: "manual_required", errorCode: "DNS_NOT_PUBLIC", message: "The form host could not be confirmed as a public internet address." }, 422);
     const lockId = env.SUBMISSION_LOCK.idFromName(job.submissionId);
     const lock = env.SUBMISSION_LOCK.get(lockId);
