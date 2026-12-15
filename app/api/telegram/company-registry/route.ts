@@ -32,7 +32,7 @@ async function stats(supabase: any, workspaceId: string) {
     if (["verified","draft_created","contact_found","no_contact_form"].includes(row.status)) counts.verified++;
     if (["draft_created","contact_found"].includes(row.status)) counts.contact_forms_found++;
     if (row.status === "draft_created") counts.drafts_created++;
-    if (row.status in counts) counts[row.status]++;
+    if (["pending","processing","rejected","failed","no_contact_form"].includes(row.status)) counts[row.status]++;
     if (row.rejection_reason) reasons[row.rejection_reason] = (reasons[row.rejection_reason] || 0) + 1;
   }
   return {
