@@ -175,7 +175,8 @@ export async function GET(request: Request) {
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   try {
     const summary = await stats(access.context.supabase, access.context.workspaceId);
-    const { data: reviewQueue } = await access.context.supabase.from("project_bezos_company_candidates").select("id,company_name,jurisdiction_code,registration_number,registered_location,registry_url,status").eq("workspace_id", access.context.workspaceId).eq("status", "awaiting_verification").order("created_at", { ascending: true }).limit(20);\n    return NextResponse.json({ stats: summary, reviewQueue: reviewQueue || [] }, { headers: { "Cache-Control": "no-store" } });
+    const { data: reviewQueue } = await access.context.supabase.from("project_bezos_company_candidates").select("id,company_name,jurisdiction_code,registration_number,registered_location,registry_url,status").eq("workspace_id", access.context.workspaceId).eq("status", "awaiting_verification").order("created_at", { ascending: true }).limit(20);
+    return NextResponse.json({ stats: summary, reviewQueue: reviewQueue || [] }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Could not load registry queue." }, { status: 500 });
   }
