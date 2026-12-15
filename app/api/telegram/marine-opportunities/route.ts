@@ -74,7 +74,8 @@ export async function POST(request: Request) {
       const service = clean(body?.service, 180) || "All manufacturing sectors";
       const location = clean(body?.location, 180) || "Nigeria and West Africa";
       const query = buildManufacturingSearchQuery({ mode, service, location, keywords: clean(body?.keywords, 500) });
-      const searchResults = await tavilySearch(query);\n      const results = mode === "companies" ? filterIndividualCompanyResults(searchResults) : searchResults;
+      const searchResults = await tavilySearch(query);
+      const results = mode === "companies" ? filterIndividualCompanyResults(searchResults) : searchResults;
       await supabase.from("audit_logs").insert({
         workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.marine_search",
         entity_type: mode === "contracts" ? "marine_contract_opportunity" : "company_research",
