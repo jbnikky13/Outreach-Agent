@@ -95,7 +95,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
     const fields: DiscoveredField[] = [];
     for (const item of block.matchAll(/<(input|textarea|select)\b[^>]*>(?:([\s\S]*?)<\/\1>)?/gi)) {
       const tag = item[0], kind = item[1].toLowerCase();
-      const type = (attr(tag, "type") || (kind === "textarea" ? "textarea" : kind)).toLowerCase();
+      const type = (attr(tag, "type") || (kind === "input" ? "text" : kind)).toLowerCase();
       const name = attr(tag, "name");
       if (!name || ["hidden","submit","button","reset"].includes(type)) continue;
       const id = attr(tag, "id");
