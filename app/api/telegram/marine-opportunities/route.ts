@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
 import { buildMarineContactDraft } from "../../../../lib/project-bezos/contact-form-draft";
 import { discoverOfficialCompanyContact } from "../../../../lib/server/company-contact-discovery";
@@ -258,6 +259,85 @@ export async function PATCH(request: Request) {
   const { supabase, workspaceId, user } = access.context;
   try {
     const body = await request.json();
+    if (body?.action === "request_telegram_approval") {
+      const formId = clean(body?.id, 64);
+      if (!/^[0-9a-f-]{36}$/i.test(formId)) return NextResponse.json({ error: "A valid contact-form draft is required." }, { status: 400 });
+      const { data: task } = await supabase.from("contact_form_tasks")
+        .select("id,workspace_id,company_research_id,form_url,proposed_values,field_hints,status,company_research(company_name,website,contact_channels)")
+        .eq("id", formId).eq("workspace_id", workspaceId).maybeSingle();
+      if (!task) return NextResponse.json({ error: "This contact-form draft is not in your workspace." }, { status: 404 });
+      if (!["needs_review","approved_for_manual_entry"].includes(task.status)) return NextResponse.json({ error: "Reopen and save the draft before requesting approval." }, { status: 409 });
+      const company = Array.isArray(task.company_research) ? task.company_research[0] : task.company_research;
+      const channels = company?.contact_channels || {};
+      const rawValues = body?.proposedValues && typeof body.proposedValues === "object" && !Array.isArray(body.proposedValues) ? body.proposedValues : task.proposed_values || {};
+      const proposedValues = Object.fromEntries(Object.entries(rawValues).slice(0, 40).map(([key,value]) => [clean(key,80), clean(value,3000) ?? ""]).filter(([key]) => key));
+      const hints = Array.isArray(task.field_hints) ? task.field_hints : [];
+      const submissionHint = hints.find((item: any) => item?.field === "__submission__" || item?.name === "__submission__") || {};
+      const formActionUrl = publicHttps(submissionHint.formAction || channels.form_action);
+      const officialVerified = channels.official_verified === true && !!company?.website;
+      const direct = officialVerified && submissionHint.submissionMode === "direct" &&
+        submissionHint.method === "POST" && !!formActionUrl &&
+        new URL(formActionUrl).origin === new URL(task.form_url).origin &&
+        hints.some((item: any) => item?.name && item.name !== "__submission__" && item?.type);
+      const snapshot = {
+        companyName: clean(company?.company_name,240) || "Company",
+        formUrl: task.form_url,
+        formActionUrl,
+        proposedValues,
+        fieldHints: hints,
+        submissionMode: direct ? "direct" : "manual"
+      };
+      const canonical = JSON.stringify(snapshot);
+      const draftSha256 = createHash("sha256").update(canonical).digest("hex");
+      const { data: existing } = await supabase.from("company_form_submissions")
+        .select("id,status,draft_sha256").eq("workspace_id",workspaceId)
+        .eq("contact_form_task_id",formId).eq("draft_sha256",draftSha256).maybeSingle();
+      if (existing && existing.status !== "pending_approval") {
+        return NextResponse.json({ error: "This exact draft already has a recorded approval or submission attempt. Edit the draft to create a new version; ambiguous attempts are never retried automatically." }, { status: 409 });
+      }
+      const { data: account } = await supabase.from("telegram_accounts")
+        .select("telegram_chat_id").eq("workspace_id",workspaceId).eq("user_id",user.id).maybeSingle();
+      if (!account?.telegram_chat_id) return NextResponse.json({ error: "Link your Telegram account before requesting Telegram approval." }, { status: 409 });
+      let submission = existing;
+      if (!submission) {
+        const { data: created, error: createError } = await supabase.from("company_form_submissions").insert({
+          workspace_id:workspaceId, contact_form_task_id:formId, company_research_id:task.company_research_id,
+          form_url:task.form_url, form_action_url:formActionUrl, draft_version:1,
+          draft_snapshot:snapshot, draft_sha256:draftSha256, status:direct ? "pending_approval" : "manual_required",
+          idempotency_key:formId + ":" + draftSha256, created_by:user.id,
+          last_error_code:direct ? null : "MANUAL_FORM_REQUIRED",
+          last_error_message:direct ? null : "The official form was not verified as a compatible static POST form with a complete field map."
+        }).select("id,status,draft_sha256").single();
+        if (createError || !created) return NextResponse.json({ error: "Could not create the immutable submission record. Confirm the submission-tracking migration is applied to this environment." }, { status: 500 });
+        submission = created;
+      }
+      await supabase.from("contact_form_tasks").update({ proposed_values:proposedValues, updated_at:new Date().toISOString() })
+        .eq("id",formId).eq("workspace_id",workspaceId);
+      const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+      if (!token) return NextResponse.json({ error: "Telegram bot delivery is not configured." }, { status: 503 });
+      const valuesText = Object.entries(proposedValues).map(([key,value]) => key + ": " + (value || "(blank)")).join("\n");
+      const chunks: string[] = [];
+      let remaining = "PROJECT BEZOS · " + (direct ? "READY FOR APPROVAL" : "MANUAL SUBMISSION REQUIRED") +
+        "\nCompany: " + snapshot.companyName + "\nOfficial form: " + task.form_url +
+        "\n\nAPPROVED DRAFT CONTENT\n" + valuesText;
+      while (remaining.length > 3200) { chunks.push(remaining.slice(0,3200)); remaining = remaining.slice(3200); }
+      chunks.push(remaining);
+      for (let index=0; index<chunks.length; index++) {
+        const final = index === chunks.length-1;
+        const message = (chunks.length > 1 ? "DRAFT DETAILS " + (index+1) + "/" + chunks.length + "\n" : "") + chunks[index] +
+          (final ? (direct ? "\n\nApprove & Submit authorizes this exact draft to this exact form. Editing it invalidates approval. A CAPTCHA or unsupported form stops for manual handling." : "\n\nNo automatic submission is available for this form. Use the official form manually; this record is retained as MANUAL REQUIRED.") : "");
+        const response = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
+          method:"POST", headers:{"content-type":"application/json"},
+          body:JSON.stringify({chat_id:account.telegram_chat_id,text:message,disable_web_page_preview:true,
+            ...(final && direct ? {reply_markup:{inline_keyboard:[[{text:"Approve & Submit",callback_data:"pbf:s:"+submission.id+":"+draftSha256.slice(0,12)}],[{text:"Cancel",callback_data:"pbf:c:"+submission.id+":"+draftSha256.slice(0,12)}]]}} : {})}),
+          signal:AbortSignal.timeout(10000)
+        });
+        const result = await response.json().catch(()=>({}));
+        if (!response.ok || result?.ok !== true) return NextResponse.json({ error:"Telegram could not deliver the review message." }, { status:502 });
+      }
+      await supabase.from("audit_logs").insert({workspace_id:workspaceId,actor_id:user.id,event_type:"project_bezos.form_submission_review_requested",entity_type:"company_form_submission",entity_id:submission.id,metadata:{draft_sha256:draftSha256,submission_mode:direct?"direct":"manual",channel:"telegram"}});
+      return NextResponse.json({ submission:{id:submission.id,status:submission.status,draftSha256}, message:direct?"Sent the exact draft to Telegram for approval.":"Sent the manual-action notice to Telegram." });
+    }
     if (body?.action === "update_contact_form") {
       const formId = clean(body?.id, 64);
       const status = clean(body?.status, 40);
