@@ -66,7 +66,7 @@ async function saveVerifiedCompany(supabase: any, workspaceId: string, userId: s
   const domain = marineDomainOf(discovery.officialWebsite);
   if (!domain) return { companyId: null, draftCreated: false, contactFound: false };
   const { data: existing } = await supabase.from("company_research")
-    .select("id,company_name").eq("workspace_id", workspaceId).eq("normalized_domain", domain).maybeSingle();
+    .select("id,company_name,contact_channels,source_urls").eq("workspace_id", workspaceId).eq("normalized_domain", domain).maybeSingle();
   const contactChannels = {
     official_verified: true,
     official_website_verified: true,
@@ -103,9 +103,9 @@ async function saveVerifiedCompany(supabase: any, workspaceId: string, userId: s
     company = inserted.data;
   } else {
     await supabase.from("company_research").update({
-      contact_page_url: discovery.contactUrl,
-      contact_channels: contactChannels,
-      source_urls: [candidate.registry_url, evidenceUrl, discovery.officialWebsite].filter(Boolean),
+      contact_page_url: discovery.contactUrl || undefined,
+      contact_channels: { ...(existing.contact_channels || {}), ...contactChannels },
+      source_urls: [...new Set([...(existing.source_urls || []), candidate.registry_url, evidenceUrl, discovery.officialWebsite].filter(Boolean))],
       last_discovered_at: new Date().toISOString(),
       updated_at: new Date().toISOString()
     }).eq("id", existing.id).eq("workspace_id", workspaceId);
