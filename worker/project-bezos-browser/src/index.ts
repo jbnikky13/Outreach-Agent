@@ -74,7 +74,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
       const actual = actualByName.get(hint.name!);
       if (!actual) continue;
       const value = job.draftSnapshot.proposedValues[hint.valueKey || hint.name!] ?? "";
-      if (actual.required && (!value.trim() || /^\\[REVIEW/i.test(value))) return { status: "manual_required" as const, errorCode: "REQUIRED_FIELD_EMPTY", message: "A required form field has no complete approved value." };
+      if (actual.required && (!value.trim() || /^\[REVIEW/i.test(value))) return { status: "manual_required" as const, errorCode: "REQUIRED_FIELD_EMPTY", message: "A required form field has no complete approved value." };
       if (value.trim()) assignments.push({ name: hint.name!, type: actual.type, value, required: actual.required });
     }
     const requiredMissing = formInfo.fields.filter(field => field.required && !assignments.some(item => item.name === field.name));
