@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
 import { buildMarineContactDraft } from "../../../../lib/project-bezos/contact-form-draft";
-import { buildManufacturingSearchQuery, cleanMarineText as clean, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
+import { buildManufacturingSearchQuery, cleanMarineText as clean, filterIndividualCompanyResults, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
 
 export const runtime = "nodejs";
 
@@ -24,7 +24,7 @@ async function tavilySearch(query: string): Promise<SearchResult[]> {
   const response = await fetch("https://api.tavily.com/search", {
     method: "POST",
     headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
-    body: JSON.stringify({ query, search_depth: "basic", max_results: 12, include_answer: false, include_raw_content: false }),
+    body: JSON.stringify({ query, search_depth: "advanced", max_results: 20, include_answer: false, include_raw_content: false }),
     cache: "no-store",
     signal: AbortSignal.timeout(25000)
   });
@@ -74,7 +74,8 @@ export async function POST(request: Request) {
       const service = clean(body?.service, 180) || "All manufacturing sectors";
       const location = clean(body?.location, 180) || "Nigeria and West Africa";
       const query = buildManufacturingSearchQuery({ mode, service, location, keywords: clean(body?.keywords, 500) });
-      const results = await tavilySearch(query);
+      const searchResults = await tavilySearch(query);
+      const results = mode === "companies" ? filterIndividualCompanyResults(searchResults) : searchResults;
       await supabase.from("audit_logs").insert({
         workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.marine_search",
         entity_type: mode === "contracts" ? "marine_contract_opportunity" : "company_research",

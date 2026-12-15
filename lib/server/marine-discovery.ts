@@ -42,6 +42,27 @@ export function buildMarineSearchQuery(input: { mode: "companies" | "contracts";
     ? `Find current or recently announced marine services procurement opportunities in ${location}: ${service}. Prioritize official operator, port authority, NipeX, government procurement, EPC and company supplier portals. Search for tenders, RFQs, EOIs, vendor registration, vessel charter, offshore support, marine logistics and subcontracting. ${extra}. Return source pages, not generic advice.`
     : `Identify companies operating in ${location} that procure, subcontract or partner for ${service}. Prioritize oil and gas operators, offshore EPC contractors, vessel owners/operators, ports, terminals, shipyards and marine logistics firms. Find official websites, supplier/vendor registration pages and procurement contact pages. ${extra}. Return company-specific source pages.`;
 }
+export function isGenericCompanyDirectoryResult(result: { title: string; url: string; content?: string }): boolean {
+  const title = cleanMarineText(result.title, 500).toLowerCase();
+  const url = cleanMarineText(result.url, 2000).toLowerCase();
+  const host = marineDomainOf(url);
+  const genericTitle = /\b(database|directory|directories|company list|companies list|manufacturer list|manufacturers list|supplier list|suppliers list|email data|emaildata|lead list|business leads|b2b data|yellow pages|marketplace|industry overview|how to find manufacturers)\b/i;
+  const directoryHost = /(^|\.)(emaildata|europages|kompass|ensun|industrynet|thomasnet|globalsources|alibaba)\./i;
+  return genericTitle.test(title) || directoryHost.test(host);
+}
+
+export function filterIndividualCompanyResults<T extends { title: string; url: string; content?: string }>(results: T[]): T[] {
+  const seen = new Set<string>();
+  return results.filter((result) => {
+    if (isGenericCompanyDirectoryResult(result)) return false;
+    const domain = marineDomainOf(result.url);
+    const key = domain || result.url.toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export function buildManufacturingSearchQuery(input: { mode: "companies" | "contracts"; service: string; location: string; keywords?: string }): string {
   const sectors = [
     "pharmaceuticals and medical products", "food and beverage processing", "chemicals and petrochemicals",
@@ -56,6 +77,6 @@ export function buildManufacturingSearchQuery(input: { mode: "companies" | "cont
   const extra = cleanMarineText(input.keywords, 500);
   return input.mode === "contracts"
     ? `Find current or recently announced manufacturing procurement opportunities in ${location}: ${sector}. Prioritize official manufacturer, industrial group, government procurement, EPC, distributor and company supplier portals. Search for tenders, RFQs, EOIs, vendor registration, contract manufacturing, raw-material supply, packaging, maintenance and subcontracting. ${extra}. Return source pages, not generic advice.`
-    : `Identify manufacturers and industrial companies operating in ${location} in these sectors: ${sector}. Search for manufacturers, factories, processors, industrial suppliers and companies that procure raw materials, components, packaging, equipment or outsourced services. Prioritize official company websites, supplier/vendor registration pages, procurement contacts and public contact forms. ${extra}. Return company-specific source pages.`;
+    : `Identify manufacturers and industrial companies operating in ${location} in these sectors: ${sector}. Search for manufacturers, factories, processors, industrial suppliers and companies that procure raw materials, components, packaging, equipment or outsourced services. Prioritize official manufacturer websites and named industrial companies. Return a separate result for each individual company, with the company name in the result title and its own official website. Exclude generic manufacturer databases, email/contact lists, directories, marketplaces, lead-generation pages, articles about the manufacturing sector and pages that merely describe a database. Do not return a database or directory as if it were a manufacturer. Include official supplier/vendor registration, procurement contacts or public contact forms only when they belong to that specific company. ${extra}.`;
 }
 

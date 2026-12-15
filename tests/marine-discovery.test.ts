@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildManufacturingSearchQuery, buildMarineSearchQuery, cleanMarineText, inferMarineContractType,
+  buildManufacturingSearchQuery, buildMarineSearchQuery, cleanMarineText, filterIndividualCompanyResults, inferMarineContractType,
   marineContractStatuses, marineDomainOf, marinePublicHttpsUrl
 } from "../lib/server/marine-discovery";
 
@@ -90,4 +90,23 @@ test("manufacturing procurement discovery searches tenders, RFQs and vendor regi
   assert.match(query, /contract manufacturing/i);
   assert.match(query, /raw-material supply/i);
   assert.doesNotMatch(query, /job vacancy|employment application/i);
+});
+
+
+test("manufacturing company search excludes generic databases and returns individual companies once", () => {
+  const results = filterIndividualCompanyResults([
+    { title: "European manufacturers database | Europe EmailData", url: "https://europe-emaildata.example/database", content: "A database of manufacturers." },
+    { title: "Acme Packaging | Official manufacturer", url: "https://www.acme.example/about", content: "Packaging manufacturer." },
+    { title: "Acme Packaging contact", url: "https://acme.example/contact", content: "Contact Acme." },
+    { title: "Kompass company directory", url: "https://www.kompass.com/directory", content: "Company directory." },
+    { title: "Northstar Plastics", url: "https://northstar.example", content: "Official manufacturer website." }
+  ]);
+  assert.deepEqual(results.map((item) => item.title), ["Acme Packaging | Official manufacturer", "Northstar Plastics"]);
+});
+
+test("manufacturing company search explicitly requests one named company per result", () => {
+  const query = buildManufacturingSearchQuery({ mode: "companies", service: "plastics and rubber", location: "Europe" });
+  assert.match(query, /separate result for each individual company/i);
+  assert.match(query, /exclude generic manufacturer databases/i);
+  assert.match(query, /official manufacturer websites/i);
 });
