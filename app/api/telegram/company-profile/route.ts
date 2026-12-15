@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 
 function clean(value: unknown, max = 4000): string | null {
   if (typeof value !== "string") return null;
-  const normalized = value.replace(/\\s+/g, " ").trim();
+  const normalized = value.replace(/\s+/g, " ").trim();
   return normalized ? normalized.slice(0, max) : null;
 }
 
