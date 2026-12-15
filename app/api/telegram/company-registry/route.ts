@@ -35,7 +35,18 @@ async function stats(supabase: any, workspaceId: string) {
     if (row.status in counts) counts[row.status]++;
     if (row.rejection_reason) reasons[row.rejection_reason] = (reasons[row.rejection_reason] || 0) + 1;
   }
-  return { ...counts, rejection_reasons: Object.entries(reasons).sort((a,b) => b[1]-a[1]).slice(0,8).map(([reason,count]) => ({ reason,count })) };
+  return {
+    candidates_found: counts.candidates_found,
+    verified: counts.verified,
+    contact_forms_found: counts.contact_forms_found,
+    drafts_created: counts.drafts_created,
+    pending: counts.pending,
+    processing: counts.processing,
+    rejected: counts.rejected,
+    failed: counts.failed,
+    no_contact_form: counts.no_contact_form,
+    rejection_reasons: Object.entries(reasons).sort((a,b) => b[1]-a[1]).slice(0,8).map(([reason,count]) => ({ reason,count }))
+  };
 }
 
 async function searchCompanyWeb(company: RegistryRow, sector: string, targetLocation: string) {
