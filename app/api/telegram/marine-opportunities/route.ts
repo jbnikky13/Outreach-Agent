@@ -275,7 +275,7 @@ export async function PATCH(request: Request) {
       const submissionHint = hints.find((item: any) => item?.field === "__submission__" || item?.name === "__submission__") || {};
       const formActionUrl = publicHttps(submissionHint.formAction || channels.form_action);
       const officialVerified = channels.official_verified === true && !!company?.website;
-      const direct = officialVerified && submissionHint.submissionMode === "direct" &&
+      const direct = officialVerified && !!company?.website && new URL(task.form_url).origin === new URL(company.website).origin && submissionHint.submissionMode === "direct" &&
         submissionHint.method === "POST" && !!formActionUrl &&
         new URL(formActionUrl).origin === new URL(task.form_url).origin &&
         hints.some((item: any) => item?.name && item.name !== "__submission__" && item?.type);
