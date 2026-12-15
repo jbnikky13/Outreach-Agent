@@ -74,7 +74,8 @@ export async function POST(request: Request) {
     const update = await request.json() as TelegramUpdate;
     const callback = update.callback_query;
     if (callback?.id && typeof callback.from?.id === "number" && typeof callback.message?.chat?.id === "number" && typeof callback.data === "string") {
-      const formCallbackMatch = callback.data.match(/^pbf:([sc]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);\n      const callbackMatch = callback.data.match(/^pba:([are]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);
+      const formCallbackMatch = callback.data.match(/^pbf:([sc]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);
+      const callbackMatch = callback.data.match(/^pba:([are]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);
       const callbackSupabase = createClient(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"), {
         auth: { autoRefreshToken: false, persistSession: false }
       });
@@ -88,7 +89,6 @@ export async function POST(request: Request) {
         await answer("This review action is invalid.");
         return NextResponse.json({ ok: true });
       }
-      const [, action, applicationId, hashPrefix] = callbackMatch!;
       const { data: linked } = await callbackSupabase.from("telegram_accounts")
         .select("workspace_id,user_id,telegram_chat_id")
         .eq("telegram_user_id", callback.from.id).maybeSingle();
@@ -207,6 +207,7 @@ export async function POST(request: Request) {
         await reply(callback.message.chat.id,"PROJECT BEZOS · "+storedStatus.replace(/_/g," ").toUpperCase()+"\n"+summary+"\nForm: "+submission.form_url+"\nUse /submissions to view the record. "+(storedStatus==="attempted"?"Please check the company website or contact them before attempting again.":""));
         return NextResponse.json({ok:true});
       }
+      const [, action, applicationId, hashPrefix] = callbackMatch!;
       const { data: application } = await callbackSupabase.from("job_applications")
         .select("id,status,current_version,workspace_id,opportunity_id")
         .eq("id", applicationId).eq("workspace_id", linked.workspace_id).maybeSingle();
