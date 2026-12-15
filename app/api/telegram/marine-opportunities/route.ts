@@ -4,7 +4,8 @@ import { buildMarineContactDraft } from "../../../../lib/project-bezos/contact-f
 import { discoverOfficialCompanyContact } from "../../../../lib/server/company-contact-discovery";
 import { buildManufacturingSearchQuery, cleanMarineText as clean, filterIndividualCompanyResults, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
 
-export const runtime = "nodejs";\nexport const maxDuration = 60;
+export const runtime = "nodejs";
+export const maxDuration = 60;
 
 type SearchResult = { title: string; url: string; content: string; score: number };
 async function ensureContactDraft(supabase: any, workspaceId: string, userId: string, company: { id: string; company_name: string }, formUrl: string) {
