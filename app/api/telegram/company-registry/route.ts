@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
 import { buildMarineContactDraft } from "../../../../lib/project-bezos/contact-form-draft";
 import { discoverOfficialCompanyContact } from "../../../../lib/server/company-contact-discovery";
-import { companyNameSimilarity, searchRegisteredCompanies } from "../../../../lib/server/company-registry-discovery";
+import { companyNameSimilarity, parseRegistryCsv, searchRegisteredCompanies, type RegistryCandidate, type RegistrySource } from "../../../../lib/server/company-registry-discovery";
 import { cleanMarineText, marineDomainOf, marinePublicHttpsUrl } from "../../../../lib/server/marine-discovery";
 
 export const runtime = "nodejs";
@@ -190,9 +190,10 @@ export async function POST(request: Request) {
     const action = cleanMarineText(body?.action, 40);
     if (action === "registry_search") {
       const query = cleanMarineText(body?.query, 120);
-      const jurisdictionCode = cleanMarineText(body?.jurisdictionCode || "ng", 12).toLowerCase();
+      const source = (body?.source === "brreg" ? "brreg" : "gleif") as RegistrySource;
+      const jurisdictionCode = source === "brreg" ? "no" : "global";
       const page = Math.max(1, Math.min(1000, Number(body?.page) || 1));
-      const found = await searchRegisteredCompanies({ query, jurisdictionCode, page });
+      const found = await searchRegisteredCompanies({ query, source, page });
       const records = found.candidates.map(candidate => ({
         workspace_id: workspaceId, source: candidate.source, jurisdiction_code: candidate.jurisdictionCode,
         registration_number: candidate.registrationNumber, company_name: candidate.companyName,
@@ -203,18 +204,37 @@ export async function POST(request: Request) {
       let queued = 0;
       if (records.length) {
         const inserted = await supabase.from("project_bezos_company_candidates")
-          .upsert(records, { onConflict: "workspace_id,source,jurisdiction_code,registration_number", ignoreDuplicates: true })
-          .select("id");
-        if (inserted.error) throw new Error("Registry records were found but could not be queued. Apply the registry queue migration first.");
+          .upsert(records, { onConflict: "workspace_id,source,jurisdiction_code,registration_number", ignoreDuplicates: true }).select("id");
+        if (inserted.error) throw new Error("Public registry records could not be queued. Apply the registry queue migrations first.");
         queued = inserted.data?.length || 0;
       }
       const summary = await stats(supabase, workspaceId);
-      await supabase.from("audit_logs").insert({
-        workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.registry_candidates_queued",
-        entity_type: "project_bezos_company_candidate", entity_id: null,
-        metadata: { source: "opencorporates", jurisdictionCode, query, page, found: records.length, newlyQueued: queued }
-      });
-      return NextResponse.json({ query, source: "OpenCorporates", jurisdictionCode, page: found.page, totalPages: found.totalPages, totalCount: found.totalCount, found: records.length, newlyQueued: queued, stats: summary });
+      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id,
+        event_type: "project_bezos.registry_candidates_queued", entity_type: "project_bezos_company_candidate", entity_id: null,
+        metadata: { source, jurisdictionCode, query, page, found: records.length, newlyQueued: queued } });
+      return NextResponse.json({ query, sourceLabel: source === "gleif" ? "GLEIF" : "Brønnøysund Register Centre",
+        jurisdictionCode, page: found.page, totalPages: found.totalPages, totalCount: found.totalCount,
+        found: records.length, newlyQueued: queued, stats: summary });
+    }
+    if (action === "import_list") {
+      const csv = typeof body?.csv === "string" ? body.csv : "";
+      const jurisdictionCode = cleanMarineText(body?.jurisdictionCode || "unknown", 12).toLowerCase();
+      const candidates = parseRegistryCsv(csv, jurisdictionCode);
+      if (!candidates.length) throw new Error("No usable rows found. Include company_name and registration_number columns.");
+      const records = candidates.map(candidate => ({
+        workspace_id: workspaceId, source: "manual", jurisdiction_code: candidate.jurisdictionCode,
+        registration_number: candidate.registrationNumber, company_name: candidate.companyName,
+        company_status: candidate.companyStatus, company_type: candidate.companyType,
+        registered_location: candidate.registeredLocation, registry_url: candidate.registryUrl, created_by: user.id
+      }));
+      const inserted = await supabase.from("project_bezos_company_candidates")
+        .upsert(records, { onConflict: "workspace_id,source,jurisdiction_code,registration_number", ignoreDuplicates: true }).select("id");
+      if (inserted.error) throw new Error("Imported candidates could not be queued. Apply the registry queue migrations first.");
+      const summary = await stats(supabase, workspaceId);
+      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id,
+        event_type: "project_bezos.registry_candidates_imported", entity_type: "project_bezos_company_candidate", entity_id: null,
+        metadata: { source: "manual", jurisdictionCode, found: candidates.length, newlyQueued: inserted.data?.length || 0 } });
+      return NextResponse.json({ sourceLabel: "user-provided CSV", found: candidates.length, newlyQueued: inserted.data?.length || 0, stats: summary });
     }
     if (action === "process_queue") {
       const sector = cleanMarineText(body?.sector, 180) || "manufacturing";
