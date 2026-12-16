@@ -153,8 +153,8 @@ export class SubmissionLock {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const fixtureMatch = url.pathname.match(/^\\/__test\\/fixture\\/([0-9a-f-]{36})$/i);
-    const confirmationMatch = url.pathname.match(/^\\/__test\\/confirm\\/([0-9a-f-]{36})$/i);
+    const fixtureMatch = url.pathname.match(/^\/__test\/fixture\/([0-9a-f-]{36})$/i);
+    const confirmationMatch = url.pathname.match(/^\/__test\/confirm\/([0-9a-f-]{36})$/i);
 
     // This disposable fixture is synthetic, stateless, and cannot proxy to an external site.
     if (env.STAGING_TEST_MODE === "true" && fixtureMatch) {
