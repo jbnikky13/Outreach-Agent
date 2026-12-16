@@ -153,15 +153,17 @@ export async function hasPublicDns(hostname: string, resolver: typeof fetch = fe
       : !PRIVATE_V4.some(pattern => pattern.test(address)) && !/^2(?:2[4-9]|3\d)\./.test(address));
   } catch { return false; }
 }
+export function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return "{" + Object.keys(record).sort().map(key => JSON.stringify(key) + ":" + stableJson(record[key])).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+
 export async function verifyDraftFingerprint(job: ApprovedJob): Promise<boolean> {
-  const canonical = JSON.stringify({
-    companyName: job.draftSnapshot.companyName,
-    formUrl: job.draftSnapshot.formUrl,
-    formActionUrl: job.draftSnapshot.formActionUrl,
-    proposedValues: job.draftSnapshot.proposedValues,
-    fieldHints: job.draftSnapshot.fieldHints,
-    submissionMode: job.draftSnapshot.submissionMode
-  });
+  const canonical = stableJson(job.draftSnapshot);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
   const actual = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
   return actual === job.draftSha256;
