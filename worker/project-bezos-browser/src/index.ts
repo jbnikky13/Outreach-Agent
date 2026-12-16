@@ -8,6 +8,7 @@ interface Env {
   BROWSER: Parameters<typeof puppeteer.launch>[0];
   SUBMISSION_LOCK: DurableObjectNamespace;
   APP_HMAC_SECRET: string;
+  STAGING_TEST_MODE: string;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -152,6 +153,36 @@ export class SubmissionLock {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const fixtureMatch = url.pathname.match(/^\\/__test\\/fixture\\/([0-9a-f-]{36})$/i);
+    const confirmationMatch = url.pathname.match(/^\\/__test\\/confirm\\/([0-9a-f-]{36})$/i);
+
+    // This disposable fixture is synthetic, stateless, and cannot proxy to an external site.
+    if (env.STAGING_TEST_MODE === "true" && fixtureMatch) {
+      if (request.method === "DELETE") return json({ cleaned: true, fixtureId: fixtureMatch[1] });
+      if (request.method === "GET") {
+        const action = new URL("/__test/confirm/" + fixtureMatch[1], url.origin).toString();
+        return new Response(`<!doctype html><html><head><meta charset="utf-8"><title>Project Bezos Disposable Fixture</title></head><body>
+          <main><h1>Disposable Project Bezos test form</h1>
+          <form method="POST" action="${action}">
+            <label>Name <input name="test_name" type="text" required></label>
+            <label>Email <input name="test_email" type="email" required></label>
+            <label>Message <textarea name="test_message" required></textarea></label>
+            <button type="submit">Submit fixture</button>
+          </form></main></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      }
+    }
+    if (env.STAGING_TEST_MODE === "true" && confirmationMatch && request.method === "POST") {
+      const values = await request.formData().catch(() => null);
+      const validFixture =
+        values?.get("test_name") === "Project Bezos Integration Test" &&
+        values?.get("test_email") === "fixture@example.invalid" &&
+        values?.get("test_message") === "Synthetic integration test only. Do not contact a real company.";
+      if (!validFixture) return json({ error: "Fixture fields did not match the synthetic test payload." }, 400);
+      return new Response("<!doctype html><html><head><title>Thank you</title></head><body><main><h1>Thank you</h1><p>Disposable test fixture submission received.</p></main></body></html>", {
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }
+      });
+    }
+
     if (request.method === "GET" && url.pathname === "/health") return json({ ok: true, service: "project-bezos-browser-worker", browserBinding: !!env.BROWSER });
     if (request.method !== "POST" || url.pathname !== "/jobs/submit") return json({ error: "Not found" }, 404);
     const raw = await request.text();
