@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -74,6 +74,7 @@ export async function POST(request: Request) {
     const update = await request.json() as TelegramUpdate;
     const callback = update.callback_query;
     if (callback?.id && typeof callback.from?.id === "number" && typeof callback.message?.chat?.id === "number" && typeof callback.data === "string") {
+      const formCallbackMatch = callback.data.match(/^pbf:([sc]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);
       const callbackMatch = callback.data.match(/^pba:([are]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);
       const callbackSupabase = createClient(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"), {
         auth: { autoRefreshToken: false, persistSession: false }
@@ -84,11 +85,10 @@ export async function POST(request: Request) {
           body: JSON.stringify({ callback_query_id: callback.id, text: messageText, show_alert: true })
         });
       };
-      if (!callbackMatch) {
+      if (!callbackMatch && !formCallbackMatch) {
         await answer("This review action is invalid.");
         return NextResponse.json({ ok: true });
       }
-      const [, action, applicationId, hashPrefix] = callbackMatch;
       const { data: linked } = await callbackSupabase.from("telegram_accounts")
         .select("workspace_id,user_id,telegram_chat_id")
         .eq("telegram_user_id", callback.from.id).maybeSingle();
@@ -102,6 +102,112 @@ export async function POST(request: Request) {
         await answer("Your current workspace role cannot approve or change applications.");
         return NextResponse.json({ ok: true });
       }
+      if (formCallbackMatch) {
+        const [, formAction, submissionId, hashPrefix] = formCallbackMatch;
+        const { data: submission } = await callbackSupabase.from("company_form_submissions")
+          .select("id,workspace_id,contact_form_task_id,company_research_id,form_url,form_action_url,draft_sha256,draft_snapshot,status,attempt_count,idempotency_key")
+          .eq("id",submissionId).eq("workspace_id",linked.workspace_id)
+          .like("draft_sha256",hashPrefix+"%").maybeSingle();
+        if (!submission) {
+          await answer("This form approval is invalid or belongs to an older draft.");
+          return NextResponse.json({ok:true});
+        }
+        if (formAction === "c") {
+          const {data:cancelled}=await callbackSupabase.from("company_form_submissions").update({status:"cancelled"})
+            .eq("id",submissionId).eq("workspace_id",linked.workspace_id).eq("status","pending_approval")
+            .select("id").maybeSingle();
+          await answer(cancelled?"Submission cancelled.":"This submission can no longer be cancelled.");
+          return NextResponse.json({ok:true});
+        }
+        if (submission.status !== "pending_approval") {
+          await answer("This draft has already been approved, attempted, or cancelled. Duplicate submission is blocked.");
+          return NextResponse.json({ok:true});
+        }
+        const snapshot = submission.draft_snapshot || {};
+        const workerUrl = process.env.PROJECT_BEZOS_WORKER_URL?.trim();
+        const workerSecret = process.env.PROJECT_BEZOS_WORKER_SECRET?.trim();
+        const {data:claimed,error:claimError}=await callbackSupabase.from("company_form_submissions").update({
+          status:"approved",approved_by:linked.user_id,approved_at:new Date().toISOString(),approval_channel:"telegram",
+          approval_nonce_hash:createHash("sha256").update(callback.id).digest("hex")
+        }).eq("id",submissionId).eq("workspace_id",linked.workspace_id).eq("status","pending_approval")
+          .select("id").maybeSingle();
+        if (claimError || !claimed) {
+          await answer("This approval was already used or the draft changed. No duplicate submission was started.");
+          return NextResponse.json({ok:true});
+        }
+        if (!workerUrl || !workerSecret) {
+          await callbackSupabase.from("company_form_submissions").update({
+            status:"manual_required",last_error_code:"WORKER_NOT_CONFIGURED",
+            last_error_message:"The browser worker is not configured in this environment."
+          }).eq("id",submissionId).eq("workspace_id",linked.workspace_id);
+          await answer("Approval recorded, but browser submission is not configured. No form was submitted.");
+          await reply(callback.message.chat.id,"Your draft is approved, but the browser worker is not connected in this environment. Open the official form and complete it manually. This was not submitted by the bot.");
+          return NextResponse.json({ok:true});
+        }
+        let workerOrigin: URL;
+        try { workerOrigin=new URL(workerUrl); } catch {
+          await callbackSupabase.from("company_form_submissions").update({status:"manual_required",last_error_code:"WORKER_URL_INVALID"}).eq("id",submissionId);
+          await answer("Browser worker configuration is invalid. Manual action required.");
+          return NextResponse.json({ok:true});
+        }
+        if (workerOrigin.protocol!=="https:" || workerOrigin.username || workerOrigin.password) {
+          await callbackSupabase.from("company_form_submissions").update({status:"manual_required",last_error_code:"WORKER_URL_UNSAFE"}).eq("id",submissionId);
+          await answer("Browser worker must use a trusted HTTPS endpoint. Manual action required.");
+          return NextResponse.json({ok:true});
+        }
+        const attemptNo=(submission.attempt_count||0)+1;
+        const workerJobId=submissionId+":"+attemptNo;
+        await callbackSupabase.from("company_form_submissions").update({
+          status:"queued",attempt_count:attemptNo,last_attempt_at:new Date().toISOString(),worker_job_id:workerJobId
+        }).eq("id",submissionId).eq("workspace_id",linked.workspace_id);
+        await callbackSupabase.from("company_form_submission_attempts").insert({
+          workspace_id:linked.workspace_id,submission_id:submissionId,attempt_no:attemptNo,status:"queued",worker_job_id:workerJobId
+        });
+        const job={
+          submissionId,workspaceId:linked.workspace_id,formUrl:submission.form_url,
+          formActionUrl:submission.form_action_url,draftSha256:submission.draft_sha256,
+          draftSnapshot:snapshot,issuedAt:Date.now()
+        };
+        const body=JSON.stringify(job);
+        const timestamp=String(Date.now());
+        const signature=createHmac("sha256",workerSecret).update(timestamp+"."+body).digest("hex");
+        let outcome:{status:string;errorCode?:string;message?:string;evidence?:Record<string,unknown>}={status:"attempted",errorCode:"WORKER_RESPONSE_UNCLEAR",message:"The browser worker response could not be confirmed."};
+        try {
+          const response=await fetch(new URL("/jobs/submit",workerOrigin).toString(),{
+            method:"POST",headers:{"content-type":"application/json","x-pb-timestamp":timestamp,"x-pb-signature":signature},
+            body,signal:AbortSignal.timeout(45000)
+          });
+          const payload=await response.json().catch(()=>({}));
+          if (["submitted","attempted","failed","manual_required"].includes(payload?.status)) outcome=payload;
+          else if(response.status===409) outcome={status:"attempted",errorCode:"DUPLICATE_JOB",message:"The worker already claimed this submission; it was not sent again."};
+        } catch(error) {
+          console.error("Project Bezos browser worker dispatch outcome unclear",error);
+        }
+        const completedAt=new Date().toISOString();
+        const finalStatus=outcome.status as "submitted"|"attempted"|"failed"|"manual_required";
+        const evidence=finalStatus==="submitted" && outcome.evidence && Object.keys(outcome.evidence).length ? outcome.evidence : null;
+        const storedStatus=finalStatus==="submitted" && evidence ? "submitted" : finalStatus==="submitted" ? "attempted" : finalStatus;
+        await callbackSupabase.from("company_form_submissions").update({
+          status:storedStatus,submitted_at:storedStatus==="submitted"?completedAt:null,confirmation_evidence:evidence,
+          last_error_code:storedStatus==="submitted"?null:(outcome.errorCode||"WORKER_UNCONFIRMED"),
+          last_error_message:storedStatus==="submitted"?null:(outcome.message||"No verified confirmation was returned.")
+        }).eq("id",submissionId).eq("workspace_id",linked.workspace_id);
+        await callbackSupabase.from("company_form_submission_attempts").update({
+          status:storedStatus,finished_at:completedAt,confirmation_evidence:evidence,
+          error_code:storedStatus==="submitted"?null:(outcome.errorCode||"WORKER_UNCONFIRMED"),
+          error_message:storedStatus==="submitted"?null:(outcome.message||"No verified confirmation was returned.")
+        }).eq("submission_id",submissionId).eq("attempt_no",attemptNo).eq("workspace_id",linked.workspace_id);
+        await callbackSupabase.from("audit_logs").insert({
+          workspace_id:linked.workspace_id,actor_id:linked.user_id,event_type:"project_bezos.form_submission_"+storedStatus,
+          entity_type:"company_form_submission",entity_id:submissionId,
+          metadata:{attempt_no:attemptNo,channel:"telegram",draft_sha256:submission.draft_sha256,error_code:outcome.errorCode||null}
+        });
+        const summary=storedStatus==="submitted"?"Submission confirmed by the company website.":storedStatus==="manual_required"?"The website requires manual action (CAPTCHA, anti-bot, or unsupported fields).":storedStatus==="failed"?"The website rejected the submission before confirmation.":"The submission outcome is uncertain. Do not retry automatically.";
+        await answer(storedStatus==="submitted"?"Submission confirmed.":storedStatus==="manual_required"?"Manual action required.":storedStatus==="failed"?"Submission failed.":"Attempt recorded; confirmation unclear.");
+        await reply(callback.message.chat.id,"PROJECT BEZOS · "+storedStatus.replace(/_/g," ").toUpperCase()+"\n"+summary+"\nForm: "+submission.form_url+"\nUse /submissions to view the record. "+(storedStatus==="attempted"?"Please check the company website or contact them before attempting again.":""));
+        return NextResponse.json({ok:true});
+      }
+      const [, action, applicationId, hashPrefix] = callbackMatch!;
       const { data: application } = await callbackSupabase.from("job_applications")
         .select("id,status,current_version,workspace_id,opportunity_id")
         .eq("id", applicationId).eq("workspace_id", linked.workspace_id).maybeSingle();
@@ -189,7 +295,8 @@ export async function POST(request: Request) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ commands: [
           { command: "start", description: "Open Project Bezos" },
-          { command: "help", description: "Show Project Bezos help" }
+          { command: "help", description: "Show Project Bezos help" },
+          { command: "submissions", description: "View contact-form submission history" }
         ] })
       });
       const commandResult = await commandResponse.json().catch(() => ({}));
@@ -247,6 +354,31 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true });
     }
 
+    if (text === "/submissions" || text === "/submissions@OutreachAgentz_bot") {
+      const { data: submissions, error: submissionsError } = await supabase
+        .from("company_form_submissions")
+        .select("id,status,form_url,created_at,submitted_at,company_research(company_name)")
+        .eq("workspace_id", account.workspace_id)
+        .order("created_at", { ascending: false })
+        .limit(10);
+      if (submissionsError) {
+        await reply(chatId, "Submission history is not available yet. The submission-tracking migration must be applied first.");
+        return NextResponse.json({ ok: true });
+      }
+      if (!submissions?.length) {
+        await reply(chatId, "No contact-form submissions have been recorded for this workspace yet.");
+        return NextResponse.json({ ok: true });
+      }
+      const lines = submissions.map((item: any, index: number) => {
+        const company = Array.isArray(item.company_research) ? item.company_research[0]?.company_name : item.company_research?.company_name;
+        const status = String(item.status || "unknown").replace(/_/g, " ").toUpperCase();
+        const date = new Date(item.submitted_at || item.created_at).toLocaleString("en-GB", { timeZone: "UTC" }) + " UTC";
+        return (index + 1) + ". " + (company || "Company") + " — " + status + "\\n" + date + "\\n" + item.form_url;
+      });
+      await reply(chatId, "PROJECT BEZOS · RECENT FORM SUBMISSIONS\\n\\n" + lines.join("\\n\\n") + "\\n\\nSUBMITTED means confirmation evidence was recorded. ATTEMPTED is not confirmed; MANUAL REQUIRED needs your action.");
+      return NextResponse.json({ ok: true });
+    }
+
     if (text === "/help" || text === "/help@OutreachAgentz_bot") {
       const miniAppUrl = new URL("/mini-app/project-bezos", miniAppBaseUrl(request)).toString();
       await reply(chatId, [
@@ -254,7 +386,8 @@ export async function POST(request: Request) {
         "/start — open Project Bezos",
         
         "/help — show these commands",
-        "Project Bezos helps you find marine companies, verify contact routes, prepare editable contact-form drafts and track contract leads. You review and submit every form yourself."
+        "/submissions — view contact-form submission history",
+        "Project Bezos helps you find marine companies, verify official contact routes, prepare editable contact-form drafts and track submission outcomes. Protected or unsupported forms require manual action."
       ].join("\n"), { inline_keyboard: [[{ text: "Open Project Bezos", web_app: { url: miniAppUrl } }]] });
       return NextResponse.json({ ok: true });
     }

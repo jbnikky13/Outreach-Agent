@@ -1,0 +1,33 @@
+-- Permit a queued/submitting attempt to receive exactly one terminal outcome.
+-- Once terminal, its evidence is immutable and the row cannot be deleted.
+create or replace function private.reject_company_form_submission_attempt_mutation()
+returns trigger
+language plpgsql
+set search_path = ''
+as $function$
+begin
+  if tg_op = 'DELETE' then
+    raise exception 'Company form submission attempt history cannot be deleted';
+  end if;
+
+  if old.status not in ('queued','submitting')
+     or new.status not in ('submitted','attempted','failed','manual_required') then
+    raise exception 'A submission attempt can only be finalized once';
+  end if;
+
+  if new.id is distinct from old.id
+     or new.workspace_id is distinct from old.workspace_id
+     or new.submission_id is distinct from old.submission_id
+     or new.attempt_no is distinct from old.attempt_no
+     or new.started_at is distinct from old.started_at
+     or new.worker_job_id is distinct from old.worker_job_id then
+    raise exception 'Submission attempt identity is immutable';
+  end if;
+
+  if new.finished_at is null then
+    raise exception 'Finalized attempts require a finished_at timestamp';
+  end if;
+
+  return new;
+end;
+$function$;
