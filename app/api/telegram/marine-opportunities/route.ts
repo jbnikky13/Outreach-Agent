@@ -8,6 +8,15 @@ import { buildManufacturingSearchQuery, cleanMarineText as clean, filterIndividu
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return "{" + Object.keys(record).sort().map(key => JSON.stringify(key) + ":" + stableJson(record[key])).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+
 function cleanMessage(value: unknown, max = 2000): string | null {
   if (typeof value !== "string") return null;
   const normalized = value.replace(/\r\n?/g, "\n").trim();
@@ -287,7 +296,7 @@ export async function PATCH(request: Request) {
         fieldHints: hints,
         submissionMode: direct ? "direct" : "manual"
       };
-      const canonical = JSON.stringify(snapshot);
+      const canonical = stableJson(snapshot);
       const draftSha256 = createHash("sha256").update(canonical).digest("hex");
       await supabase.from("company_form_submissions").update({
         status:"cancelled",last_error_code:"DRAFT_SUPERSEDED",
