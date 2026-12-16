@@ -84,6 +84,8 @@ begin
      or new.contact_form_task_id is distinct from old.contact_form_task_id
      or new.company_research_id is distinct from old.company_research_id
      or new.form_url is distinct from old.form_url
+     or new.form_action_url is distinct from old.form_action_url
+     or new.idempotency_key is distinct from old.idempotency_key
      or new.draft_snapshot is distinct from old.draft_snapshot
      or new.draft_sha256 is distinct from old.draft_sha256
      or new.draft_version is distinct from old.draft_version then
@@ -118,3 +120,19 @@ comment on table public.company_form_submissions is
   'Immutable approved draft snapshots and truthful end-to-end contact-form submission state; success requires recorded confirmation evidence.';
 comment on table public.company_form_submission_attempts is
   'Append-only attempt history for company contact-form submissions.';
+
+-- Attempt history is append-only: trusted services may insert an outcome but
+-- cannot rewrite or erase evidence after the fact.
+create or replace function private.reject_company_form_submission_attempt_mutation()
+returns trigger
+language plpgsql
+set search_path = ''
+as $function$
+begin
+  raise exception 'Company form submission attempt history is append-only';
+end;
+$function$;
+
+create trigger company_form_submission_attempts_append_only
+before update or delete on public.company_form_submission_attempts
+for each row execute function private.reject_company_form_submission_attempt_mutation();
