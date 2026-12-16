@@ -68,7 +68,7 @@ test("rejects stale, non-direct, or cross-origin approval jobs", () => {
     issuedAt:Date.now()
   };
   assert.equal(validateApprovedJob(base),null);
-  assert.match(validateApprovedJob({...base,formActionUrl:"https://other.example/send"}) || "",/same-origin/);
+  assert.match(validateApprovedJob({...base,formActionUrl:"https://other.example/send"}) || "",/verified HTTPS origin/);
   assert.match(validateApprovedJob({...base,draftSnapshot:{...base.draftSnapshot,submissionMode:"manual"}}) || "",/not approved/);
   assert.match(validateApprovedJob({...base,issuedAt:Date.now()-120_000}) || "",/expired/);
 });
