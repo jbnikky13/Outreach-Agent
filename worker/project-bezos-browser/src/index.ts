@@ -54,9 +54,9 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
         count: forms.length,
         action: form.action,
         method: (form.method || "get").toUpperCase(),
-        fields: [...form.elements].filter((el): el is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
-          el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement
-        ).map(el => ({ name: el.name, type: el instanceof HTMLTextAreaElement ? "textarea" : el instanceof HTMLSelectElement ? "select" : (el.type || "text").toLowerCase(), required: el.required }))
+        fields: (Array.from(form.elements) as unknown as Array<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>)
+          .filter(el => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)
+          .map(el => ({ name: el.name, type: el instanceof HTMLTextAreaElement ? "textarea" : el instanceof HTMLSelectElement ? "select" : (el.type || "text").toLowerCase(), required: el.required }))
       };
     });
     const barrier = detectManualBarrier({ url: page.url(), title, bodyText, html: initialHtml, fields: formInfo.fields });
