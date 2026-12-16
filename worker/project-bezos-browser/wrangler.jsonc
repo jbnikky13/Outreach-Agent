@@ -5,7 +5,9 @@
   "compatibility_date": "2026-12-15",
   "compatibility_flags": ["nodejs_compat_v2"],
   "workers_dev": true,
-  "previews": {},
+  "previews": {
+    "browser": { "binding": "BROWSER" }
+  },
   "observability": {
     "enabled": true,
     "traces": { "enabled": true }
