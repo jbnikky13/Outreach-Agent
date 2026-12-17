@@ -96,7 +96,8 @@ export async function GET() {
       body,
       signal: AbortSignal.timeout(15_000)
     });
-    invalidSignatureAccepted = invalid.status !== 401;
+    invalidSignatureAccepted = invalid.status === 401;
+    if (!invalidSignatureAccepted) workerError = `Invalid-signature request returned HTTP ${invalid.status}; expected 401.`;
 
     const valid = await fetch(endpoint, {
       method: "POST",
@@ -106,7 +107,7 @@ export async function GET() {
     });
     workerStatus = valid.status;
     const validResult = await readResult(valid);
-    signatureAccepted = valid.status !== 401 && valid.status !== 403;
+    signatureAccepted = valid.status === 200 && validResult.status === "submitted";
     formConfirmed = valid.status === 200 && validResult.status === "submitted" && validResult.evidence?.type === "confirmation_text";
 
     const duplicate = await fetch(endpoint, {
@@ -117,20 +118,23 @@ export async function GET() {
     });
     const duplicateResult = await readResult(duplicate);
     duplicateBlocked = duplicate.status === 409 && duplicateResult.errorCode === "DUPLICATE_JOB";
-    if (!formConfirmed) workerError = validResult.errorCode || validResult.status || "The fixture did not return confirmation evidence.";
+    if (!duplicateBlocked && !workerError) workerError = `Duplicate request returned HTTP ${duplicate.status} with ${duplicateResult.errorCode || "no duplicate error code"}; expected HTTP 409 / DUPLICATE_JOB.`;
+    if (!formConfirmed && !workerError) workerError = validResult.errorCode || validResult.status || `Valid-signature request returned HTTP ${valid.status}; expected confirmed submission.`;
   } catch (error) {
     workerError = error instanceof Error ? error.message.slice(0, 200) : "Worker integration request failed.";
   } finally {
     try {
       const cleanup = await fetch(formUrl, { method: "DELETE", signal: AbortSignal.timeout(10_000) });
-      fixtureCleaned = cleanup.ok;
+      const cleanupResult = await readResult(cleanup);
+      fixtureCleaned = cleanup.status === 200 && cleanupResult.cleaned === true;
+      if (!fixtureCleaned && !workerError) workerError = `Fixture cleanup returned HTTP ${cleanup.status}; expected HTTP 200 with cleaned=true.`;
     } catch {
       fixtureCleaned = false;
     }
   }
 
   const checks = {
-    invalidSignatureRejected: !invalidSignatureAccepted,
+    invalidSignatureRejected: invalidSignatureAccepted,
     validSignatureAccepted: signatureAccepted,
     fixtureConfirmationReceived: formConfirmed,
     duplicateSubmissionBlocked: duplicateBlocked,
