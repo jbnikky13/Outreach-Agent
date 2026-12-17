@@ -87,6 +87,7 @@ export async function GET() {
   let formConfirmed = false;
   let duplicateBlocked = false;
   let fixtureCleaned = false;
+  let fixtureCleanupHttpStatus: number | null = null;
   let workerStatus: number | null = null;
   let workerError: string | null = null;
 
@@ -126,6 +127,7 @@ export async function GET() {
   } finally {
     try {
       const cleanup = await fetch(formUrl, { method: "DELETE", signal: AbortSignal.timeout(10_000) });
+      fixtureCleanupHttpStatus = cleanup.status;
       const cleanupResult = await readResult(cleanup);
       fixtureCleaned = cleanup.status === 200 && cleanupResult.cleaned === true;
       if (!fixtureCleaned && !workerError) workerError = `Fixture cleanup returned HTTP ${cleanup.status}; expected HTTP 200 with cleaned=true.`;
@@ -148,6 +150,7 @@ export async function GET() {
     passed,
     checks,
     workerHttpStatus: workerStatus,
+    fixtureCleanupHttpStatus,
     ...(workerError ? { workerError } : {}),
     note: "Synthetic fixture only. No supplier website or production database was contacted."
   }, { status: passed ? 200 : 502, headers: { "cache-control": "no-store" } });
