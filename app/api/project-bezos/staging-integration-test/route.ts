@@ -7,6 +7,7 @@ export const maxDuration = 60;
 type WorkerResult = {
   status?: string;
   errorCode?: string;
+  cleaned?: boolean;
   evidence?: { type?: string };
 };
 
