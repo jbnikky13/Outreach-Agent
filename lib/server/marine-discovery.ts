@@ -63,6 +63,16 @@ export function filterIndividualCompanyResults<T extends { title: string; url: s
   });
 }
 
+export function isMarineIndustry(value: string): boolean { return /^(marine services:|all marine services$)/i.test(cleanMarineText(value, 180)); }
+
+export function buildCompanySearchQuery(input: { mode: "companies" | "contracts"; service: string; location: string; keywords?: string }): string {
+  const service = cleanMarineText(input.service, 500);
+  const marine = isMarineIndustry(service);
+  const normalized = marine ? service.replace(/^marine services:\s*/i, "") : service;
+  const queryInput = { ...input, service: normalized || (marine ? "All marine services" : "All manufacturing sectors") };
+  return marine ? buildMarineSearchQuery(queryInput) : buildManufacturingSearchQuery(queryInput);
+}
+
 export function buildManufacturingSearchQuery(input: { mode: "companies" | "contracts"; service: string; location: string; keywords?: string }): string {
   const sectors = [
     "pharmaceuticals and medical products", "food and beverage processing", "chemicals and petrochemicals",

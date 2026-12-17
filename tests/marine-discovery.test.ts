@@ -113,3 +113,16 @@ test("manufacturing company search explicitly requests one named company per res
   assert.match(query, /exclude generic manufacturer databases/i);
   assert.match(query, /official manufacturer websites/i);
 });
+
+
+test("industry-aware search routes marine services separately from manufacturing", async () => {
+  const { buildCompanySearchQuery, isMarineIndustry } = await import("../lib/server/marine-discovery");
+  const marine = buildCompanySearchQuery({ mode: "companies", service: "Marine services: Tugboats and barges", location: "Port Harcourt, Nigeria" });
+  const manufacturing = buildCompanySearchQuery({ mode: "companies", service: "pharmaceuticals and medical products", location: "Lagos, Nigeria" });
+  assert.equal(isMarineIndustry("Marine services: Tugboats and barges"), true);
+  assert.equal(isMarineIndustry("All manufacturing sectors"), false);
+  assert.match(marine, /tugboats and barges/i);
+  assert.match(marine, /vessel owners\/operators/i);
+  assert.doesNotMatch(marine, /manufacturers and industrial companies/i);
+  assert.match(manufacturing, /manufacturers and industrial companies/i);
+});
