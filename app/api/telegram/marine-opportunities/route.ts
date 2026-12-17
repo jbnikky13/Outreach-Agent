@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
 import { buildMarineContactDraft } from "../../../../lib/project-bezos/contact-form-draft";
 import { discoverOfficialCompanyContact } from "../../../../lib/server/company-contact-discovery";
-import { buildManufacturingSearchQuery, cleanMarineText as clean, filterIndividualCompanyResults, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
+import { buildCompanySearchQuery, isMarineIndustry, cleanMarineText as clean, filterIndividualCompanyResults, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -36,7 +36,7 @@ async function ensureContactDraft(supabase: any, workspaceId: string, userId: st
   return data ?? null;
 }
 
-async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId: string, result: SearchResult, discovered: Awaited<ReturnType<typeof discoverOfficialCompanyContact>>) {
+async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId: string, result: SearchResult, industry: string, discovered: Awaited<ReturnType<typeof discoverOfficialCompanyContact>>) {
   if (!discovered) return null;
   const domain = domainOf(discovered.officialWebsite);
   if (!domain) return null;
@@ -44,10 +44,10 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
   if (!company) {
     const inserted = await supabase.from("company_research").insert({
       workspace_id: workspaceId, company_name: discovered.companyName, website: discovered.officialWebsite,
-      normalized_domain: domain, industry: "Manufacturing", description: result.content || "Official company website inspected and company identity verified.",
+      normalized_domain: domain, industry, description: result.content || "Official company website inspected and company identity verified.",
       contact_page_url: discovered.contactUrl, source_urls: [result.url, discovered.officialWebsite],
       contact_channels: { official_verified: true, official_contact_page: discovered.contactUrl, form_action: discovered.formAction, submission_mode: discovered.submissionMode, submission_reason: discovered.reason },
-      research_query: "Verified company discovery", research_status: "needs_review", last_discovered_at: new Date().toISOString(), created_by: userId
+      research_query: "Verified " + industry + " company discovery", research_status: "needs_review", last_discovered_at: new Date().toISOString(), created_by: userId
     }).select("id,company_name").single();
     if (inserted.error || !inserted.data) return null;
     company = inserted.data;
@@ -155,7 +155,9 @@ export async function POST(request: Request) {
       const mode = body?.mode === "contracts" ? "contracts" : "companies";
       const service = clean(body?.service, 180) || "All manufacturing sectors";
       const location = clean(body?.location, 180) || "Nigeria and West Africa";
-      const query = buildManufacturingSearchQuery({ mode, service, location, keywords: clean(body?.keywords, 500) });
+      const marine = isMarineIndustry(service);
+      const industry = marine ? "Marine services" : "Manufacturing";
+      const query = buildCompanySearchQuery({ mode, service, location, keywords: clean(body?.keywords, 500) });
       const searchResults = await tavilySearch(query);
       if (mode === "contracts") {
         await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.marine_search", entity_type: "marine_contract_opportunity", entity_id: null, metadata: { mode, service, location, result_count: searchResults.length } });
@@ -163,14 +165,14 @@ export async function POST(request: Request) {
       }
       const candidates = filterIndividualCompanyResults(searchResults).slice(0, 8);
       const verified = await Promise.all(candidates.map(async result => {
-        const discovery = await discoverOfficialCompanyContact(result.url, result.title + " " + result.content);
+        const discovery = await discoverOfficialCompanyContact(result.url, result.title + " " + result.content, marine ? "marine" : "manufacturing");
         if (!discovery) return null;
-        const saved = await saveVerifiedDiscovery(supabase, workspaceId, user.id, result, discovery);
+        const saved = await saveVerifiedDiscovery(supabase, workspaceId, user.id, result, industry, discovery);
         return saved ? { ...result, ...saved } : null;
       }));
       const results = verified.filter((item): item is NonNullable<typeof item> => !!item);
-      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.verified_company_search", entity_type: "company_research", entity_id: null, metadata: { mode, service, location, candidate_count: candidates.length, verified_count: results.length, drafts_created: results.filter(item => item.contactForm).length } });
-      return NextResponse.json({ mode, query, results, count: results.length, source: "Tavily + official-site verification", note: "Only individual companies whose official websites passed verification are returned. Drafts are created automatically when an inspectable contact form is found." });
+      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.verified_company_search", entity_type: "company_research", entity_id: null, metadata: { mode, service, industry, location, candidate_count: candidates.length, verified_count: results.length, drafts_created: results.filter(item => item.contactForm).length } });
+      return NextResponse.json({ mode, query, results, count: results.length, source: "Tavily + industry-specific official-site verification", industry, note: "Only individual companies whose official websites passed verification are returned. Drafts are created automatically when an inspectable contact form is found." });
     }
     if (action === "prepare_contact_form") {
       const companyId = clean(body?.companyResearchId, 64);

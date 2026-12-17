@@ -17,6 +17,7 @@ export type DiscoveredContact = {
 const DIRECTORY_HOST = /(^|\.)(emaildata|europages|kompass|ensun|industrynet|thomasnet|globalsources|alibaba|zoominfo|crunchbase)\./i;
 const ARTICLE_TITLE = /\b(news|blog|press release|article|industry report|market report|top \d+|list of|directory|database|marketplace|yellow pages)\b/i;
 const MANUFACTURING_SIGNAL = /\b(manufactur(?:e|er|ers|ing)|factory|factories|plant|industrial|production|processing|packaging|pharmaceutical|chemicals|plastics|textile|machinery|steel|cement)\b/i;
+const MARINE_SIGNAL = /\b(marine|maritime|offshore|vessel|shipyard|shipbuilding|ship.?repair|tugboat|barge|port|terminal|mooring|towage|dredging|subsea|diving|crew transfer|ship chandling)\b/i;
 const CONTACT_LINK = /\b(contact|contact us|get in touch|supplier|vendor|procurement|sourcing|partner|become a supplier|registration)\b/i;
 
 function decode(value: string): string {
@@ -113,7 +114,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
   }
   return null;
 }
-export async function discoverOfficialCompanyContact(candidateUrl: string, searchTitle: string): Promise<DiscoveredContact | null> {
+export async function discoverOfficialCompanyContact(candidateUrl: string, searchTitle: string, industry: "manufacturing" | "marine" = "manufacturing"): Promise<DiscoveredContact | null> {
   const candidate = marinePublicHttpsUrl(candidateUrl);
   if (!candidate || DIRECTORY_HOST.test(marineDomainOf(candidate)) || ARTICLE_TITLE.test(searchTitle)) return null;
   try {
@@ -121,7 +122,8 @@ export async function discoverOfficialCompanyContact(candidateUrl: string, searc
     const homeText = stripTags(home.html).slice(0, 30000), companyName = companyNameFrom(home.html);
     const pagePath = new URL(home.url).pathname.toLowerCase();
     if (/\/(news|blog|article|press|insights|resources|directory|database)(\/|$)/i.test(pagePath)) return null;
-    if (!companyName || ARTICLE_TITLE.test(companyName) || !MANUFACTURING_SIGNAL.test(searchTitle + " " + homeText)) return null;
+    const industrySignal = industry === "marine" ? MARINE_SIGNAL : MANUFACTURING_SIGNAL;
+    if (!companyName || ARTICLE_TITLE.test(companyName) || !industrySignal.test(searchTitle + " " + homeText)) return null;
     const hostLabel = new URL(origin).hostname.replace(/^www\./i, "").split(".")[0].replace(/[-_]/g, "").toLowerCase();
     const nameTokens = companyName.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3 && !["company","group","limited","ltd","incorporated","corporation","industries"].includes(word));
     const domainNameMatch = nameTokens.some(token => hostLabel.includes(token));
