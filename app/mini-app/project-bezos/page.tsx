@@ -2,6 +2,7 @@
 
 import { ensureProjectBezosTelegramSession } from "./telegram-session";
 import RegistryDiscoveryPanel from "./registry-discovery-panel";
+import GoogleMapsDiscoveryPanel from "./google-maps-discovery";
 import { buildMarineContactDraft } from "../../../lib/project-bezos/contact-form-draft";
 import { useEffect, useState } from "react";
 
@@ -239,6 +240,13 @@ export default function ProjectBezosPage() {
       </div>
     </section>
 
+    <GoogleMapsDiscoveryPanel onUseCandidate={(name, address) => {
+      setMode("companies");
+      setKeywords(name);
+      setLocation(address);
+      setResults([]);
+      setNotice("Google Maps candidate selected. Run the verified company search below to inspect its official website before saving it.");
+    }} />
     <RegistryDiscoveryPanel sector={service} location={location} />
 
     <section className="tg-panel">
