@@ -112,8 +112,8 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
     const proposedValues = job.draftSnapshot.proposedValues;
     const semanticFields: Array<{ key: string; aliases: string[] }> = [
       { key: "country", aliases: ["country", "nation"] },
-      { key: "name", aliases: ["full name", "contact name", "your name", "name"] },
       { key: "organization", aliases: ["organization", "organisation", "company name", "company", "business name"] },
+      { key: "name", aliases: ["full name", "contact name", "your name", "name"] },
       { key: "address", aliases: ["street address", "address line", "street", "address"] },
       { key: "city", aliases: ["city", "town"] },
       { key: "state", aliases: ["state", "province", "region"] },
@@ -128,7 +128,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
       const normalized = normalizeField(value);
       return semanticFields.find(field => field.aliases.some(alias => {
         const term = normalizeField(alias);
-        return normalized === term || (" " + normalized + " ").includes(" " + term + " ");
+        return normalized === term || (term !== "name" && term !== "zip" && (" " + normalized + " ").includes(" " + term + " "));
       }))?.key;
     };
     const valuesBySemantic = new Map<string, string>();
