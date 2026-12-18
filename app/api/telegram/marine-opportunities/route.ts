@@ -36,7 +36,12 @@ async function ensureContactDraft(supabase: any, workspaceId: string, userId: st
     { title: company.company_name, url: candidateUrl, content: "Official company website re-inspected for its live contact form.", score: 0 },
     industry, discovered
   );
-  return saved?.contactForm ?? null;
+  if (saved?.contactForm) return saved.contactForm;
+  const { data: existing } = await supabase.from("contact_form_tasks")
+    .select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at")
+    .eq("workspace_id", workspaceId).eq("company_research_id", company.id)
+    .eq("form_url", discovered.contactUrl).maybeSingle();
+  return existing ?? null;
 }
 async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId: string, result: SearchResult, industry: string, discovered: Awaited<ReturnType<typeof discoverOfficialCompanyContact>>) {
   if (!discovered) return null;
@@ -209,64 +214,26 @@ export async function POST(request: Request) {
       const formUrl = publicHttps(body?.formUrl);
       const purpose = clean(body?.purpose, 1000);
       if (!/^[0-9a-f-]{36}$/i.test(companyId) || !formUrl || !purpose) {
-        return NextResponse.json({ error: "Select a saved company, enter its verified HTTPS contact form URL, and provide the outreach purpose." }, { status: 400 });
+        return NextResponse.json({ error: "Select a saved company, provide its official HTTPS website or contact page, and describe the inquiry." }, { status: 400 });
       }
       const { data: company } = await supabase.from("company_research")
-        .select("id,company_name").eq("id", companyId).eq("workspace_id", workspaceId).maybeSingle();
+        .select("id,company_name,website,industry").eq("id", companyId).eq("workspace_id", workspaceId).maybeSingle();
       if (!company) return NextResponse.json({ error: "That company is not in your workspace prospect list." }, { status: 404 });
-      const rawValues = body?.proposedValues && typeof body.proposedValues === "object" && !Array.isArray(body.proposedValues) ? body.proposedValues : {};
-      const proposedValues = Object.fromEntries(Object.entries(rawValues).slice(0, 30).map(([key, value]) => [
-        clean(key, 80), clean(value, 5000) ?? ""
-      ]).filter(([key]) => key));
-      const fieldHints = Array.isArray(body?.fieldHints) ? body.fieldHints.slice(0, 30).map((item: any) => ({
-        field: clean(item?.field, 120), valueKey: clean(item?.valueKey, 80), confidence: item?.confidence === "high" || item?.confidence === "medium" ? item.confidence : "low"
-      })).filter((item: any) => item.field && item.valueKey) : [];
-      const { data, error } = await supabase.from("contact_form_tasks").insert({
-        workspace_id: workspaceId, company_research_id: companyId, form_url: formUrl,
-        purpose, proposed_values: proposedValues, field_hints: fieldHints,
-        status: "needs_review", created_by: user.id
-      }).select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at").single();
-      if (error || !data) {
-        console.error("Project Bezos contact form draft save failed", error);
-        return NextResponse.json({ error: "Could not save the contact-form draft." }, { status: 500 });
-      }
-      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.contact_form_draft_created", entity_type: "contact_form_task", entity_id: data.id, metadata: { company_research_id: companyId } });
-      return NextResponse.json({ contactForm: data });
-    }
-    if (action === "save_company") {
-      const name = clean(body?.companyName, 240);
-      const website = publicHttps(body?.website);
-      const sourceUrl = publicHttps(body?.sourceUrl);
-      if (!name || !sourceUrl) return NextResponse.json({ error: "A company name and public HTTPS source URL are required." }, { status: 400 });
-      const domain = domainOf(website || sourceUrl);
-      const lookup = supabase.from("company_research").select("id").eq("workspace_id", workspaceId);
-      const { data: existing } = website
-        ? await lookup.eq("normalized_domain", domain).maybeSingle()
-        : await lookup.contains("source_urls", [sourceUrl]).maybeSingle();
-      if (existing?.id) {
-        const formUrl = publicHttps(body?.contactPageUrl);
-        if (formUrl) {
-          await supabase.from("company_research").update({contact_page_url:formUrl,contact_channels:{procurement_page:formUrl},updated_at:new Date().toISOString()}).eq("id",existing.id).eq("workspace_id",workspaceId);
-          const {data:savedCompany}=await supabase.from("company_research").select("id,company_name").eq("id",existing.id).eq("workspace_id",workspaceId).single();
-          const contactForm=savedCompany?await ensureContactDraft(supabase,workspaceId,user.id,savedCompany,formUrl):null;
-          return NextResponse.json({company:existing,alreadySaved:true,contactForm});
-        }
-        return NextResponse.json({company:existing,alreadySaved:true,contactForm:null});
-      }
-      const { data, error } = await supabase.from("company_research").insert({
-        workspace_id: workspaceId, company_name: name, website: website || null,
-        normalized_domain: domain || null, industry: clean(body?.industry, 180) || "Manufacturing",
-        headquarters: clean(body?.location, 180) || null, description: clean(body?.summary, 5000) || null,
-        contact_page_url: publicHttps(body?.contactPageUrl),
-        source_urls: [sourceUrl], research_query: clean(body?.query, 1000) || null,
-        contact_channels: { procurement_page: publicHttps(body?.contactPageUrl) || null },
-        research_status: "needs_review", last_discovered_at: new Date().toISOString(), created_by: user.id
-      }).select("id,company_name,website,industry,headquarters,description,source_urls,research_status").single();
-      if (error || !data) return NextResponse.json({ error: "Could not save this company prospect." }, { status: 500 });
-      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.marine_company_saved", entity_type: "company_research", entity_id: data.id, metadata: { domain } });
-      const formUrl = publicHttps(body?.contactPageUrl);
-      const contactForm = formUrl ? await ensureContactDraft(supabase, workspaceId, user.id, data, formUrl) : null;
-      return NextResponse.json({ company: data, alreadySaved: false, contactForm });
+      const contactForm = await ensureContactDraft(supabase, workspaceId, user.id, company, formUrl);
+      if (!contactForm) return NextResponse.json({
+        error: "No inspectable official contact form was found. This company cannot be submitted automatically yet; no manual submission is requested."
+      }, { status: 422 });
+      await supabase.from("contact_form_tasks").update({ purpose, updated_at: new Date().toISOString() })
+        .eq("id", contactForm.id).eq("workspace_id", workspaceId);
+      const { data: updated } = await supabase.from("contact_form_tasks")
+        .select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at")
+        .eq("id", contactForm.id).eq("workspace_id", workspaceId).maybeSingle();
+      await supabase.from("audit_logs").insert({
+        workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.contact_form_draft_created",
+        entity_type: "contact_form_task", entity_id: contactForm.id,
+        metadata: { company_research_id: companyId, source: "rendered_official_form_inspection" }
+      });
+      return NextResponse.json({ contactForm: updated || contactForm });
     }
     if (action === "save_contract") {
       const companyName = clean(body?.companyName, 240);
