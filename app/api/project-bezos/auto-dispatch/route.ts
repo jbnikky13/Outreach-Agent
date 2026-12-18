@@ -95,14 +95,15 @@ export async function GET(request: Request) {
 
       const completedAt = new Date().toISOString();
       const transportUnclear = outcome.errorCode === "WORKER_RESPONSE_UNCLEAR";
+      const captchaPending = outcome.status === "captcha_required";
       const evidence = outcome.status === "submitted" && outcome.evidence && Object.keys(outcome.evidence).length ? outcome.evidence : null;
-      const storedStatus = transportUnclear ? "queued" : outcome.status === "submitted" && evidence ? "submitted" : outcome.status === "submitted" ? "attempted" : outcome.status;
+      const storedStatus = transportUnclear || captchaPending ? "queued" : outcome.status === "submitted" && evidence ? "submitted" : outcome.status === "submitted" ? "attempted" : outcome.status;
       await supabase.from("company_form_submissions").update({
         status: storedStatus, submitted_at: storedStatus === "submitted" ? completedAt : null, confirmation_evidence: evidence,
-        last_error_code: transportUnclear ? "WORKER_RESPONSE_PENDING" : storedStatus === "submitted" ? null : (outcome.errorCode || "WORKER_UNCONFIRMED"),
-        last_error_message: transportUnclear ? "The worker response was interrupted. Durable result reconciliation is pending; do not retry." : storedStatus === "submitted" ? null : (outcome.message || "No verified confirmation was returned.")
+        last_error_code: captchaPending ? "CAPTCHA_HANDOFF" : transportUnclear ? "WORKER_RESPONSE_PENDING" : storedStatus === "submitted" ? null : (outcome.errorCode || "WORKER_UNCONFIRMED"),
+        last_error_message: captchaPending ? "CAPTCHA detected. Complete the secure Live View and resume this submission from Telegram." : transportUnclear ? "The worker response was interrupted. Durable result reconciliation is pending; do not retry." : storedStatus === "submitted" ? null : (outcome.message || "No verified confirmation was returned.")
       }).eq("id", submission.id).eq("workspace_id", standing.workspace_id);
-      if (!transportUnclear) {
+      if (!transportUnclear && !captchaPending) {
         await supabase.from("company_form_submission_attempts").update({
           status: storedStatus, finished_at: completedAt, confirmation_evidence: evidence,
           error_code: storedStatus === "submitted" ? null : (outcome.errorCode || "WORKER_UNCONFIRMED"),
