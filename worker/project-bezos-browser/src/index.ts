@@ -461,13 +461,19 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/health") return json({ ok: true, service: "project-bezos-browser-worker", browserBinding: !!env.BROWSER });
-    if (request.method !== "POST" || !["/jobs/submit", "/jobs/result", "/jobs/resume"].includes(url.pathname)) return json({ error: "Not found" }, 404);
+    if (request.method !== "POST" || !["/jobs/submit", "/jobs/result", "/jobs/resume", "/jobs/inspect"].includes(url.pathname)) return json({ error: "Not found" }, 404);
     const raw = await request.text();
     const timestamp = request.headers.get("x-pb-timestamp") || "";
     const signature = request.headers.get("x-pb-signature") || "";
     if (!env.APP_HMAC_SECRET || !await verifySignature(env.APP_HMAC_SECRET, timestamp, raw, signature)) return json({ error: "Unauthorized" }, 401);
-    let job: ApprovedJob | { submissionId: string };
+    let job: ApprovedJob | { submissionId: string } | { url: string };
     try { job = JSON.parse(raw) as ApprovedJob | { submissionId: string }; } catch { return json({ error: "Invalid job" }, 400); }
+    if (url.pathname === "/jobs/inspect") {
+      const inspectionRequest = job as { url?: string };
+      if (!inspectionRequest.url || !isPublicHttpsUrl(inspectionRequest.url)) return json({ error: "A public HTTPS page URL is required." }, 400);
+      if (!await hasPublicDns(new URL(inspectionRequest.url).hostname)) return json({ error: "The inspection host did not resolve to a public address." }, 422);
+      return json(await inspectRenderedContactPage(env, inspectionRequest.url));
+    }
     if (url.pathname === "/jobs/result") {
       if (!job.submissionId || !/^[0-9a-f-]{36}$/i.test(job.submissionId)) return json({ error: "Invalid submission ID" }, 400);
       const lock = env.SUBMISSION_LOCK.get(env.SUBMISSION_LOCK.idFromName(job.submissionId));
