@@ -203,7 +203,7 @@ export async function discoverOfficialCompanyContact(candidateUrl: string, searc
     if (!domainNameMatch && !organizationSchema) return null;
     const links = discoverLinks(home.html, home.url, origin);
     const pages = [home, ...(await Promise.all(links.slice(0, 5).map(url => safeFetch(url).catch(() => null)))).filter((item): item is NonNullable<typeof item> => !!item)];
-    for (const page of pages) {
+    for (const page of pages.slice(0, 3)) {
       const staticForm = inspectOfficialHtmlForm(page.html, page.url);
       const form = staticForm && !staticForm.manualReason ? staticForm : await inspectRenderedOfficialForm(page.url) || staticForm;
       if (!form) continue;
