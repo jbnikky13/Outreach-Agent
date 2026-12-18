@@ -80,7 +80,7 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
         const fieldKey = field.name || field.id || "";
         const key = (field.name + " " + field.id + " " + field.label + " " + (field.placeholder || "") + " " + (field.autocomplete || "")).toLowerCase();
         let value = "";
-        const nameParts = facts.contactName.trim().split(/\\s+/).filter(Boolean);
+        const nameParts = facts.contactName.trim().split(/\s+/).filter(Boolean);
         if (/e.?mail/.test(key)) value = facts.email;
         else if (/phone|mobile|telephone/.test(key)) value = facts.phone;
         else if (/country/.test(key)) value = facts.country;
