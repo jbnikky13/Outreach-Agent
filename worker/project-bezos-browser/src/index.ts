@@ -142,10 +142,25 @@ export class SubmissionLock {
   private readonly state: DurableObjectState;
   constructor(state: DurableObjectState, _env: Env) { this.state = state; }
   async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const submissionId = url.searchParams.get("submissionId") || "";
+    if (!/^[0-9a-f-]{36}$/i.test(submissionId)) return json({ error: "Invalid submission ID" }, 400);
+    if (request.method === "GET" && url.pathname.endsWith("/result")) {
+      const record = await this.state.storage.get<{ result: unknown; recordedAt: number }>("result:" + submissionId);
+      const claim = await this.state.storage.get<{ claimed: boolean; claimedAt?: number }>("submission:" + submissionId);
+      if (record) return json({ state: "finished", ...record });
+      if (claim?.claimed) return json({ state: "indeterminate", claimedAt: claim.claimedAt ?? null });
+      return json({ state: "not_found" }, 404);
+    }
     if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
-    const body = await request.json().catch(() => null) as { submissionId?: string } | null;
-    if (!body?.submissionId || !/^[0-9a-f-]{36}$/i.test(body.submissionId)) return json({ error: "Invalid submission ID" }, 400);
-    const claimed = await claimOnce(this.state.storage, body.submissionId);
+    const body = await request.json().catch(() => null) as { submissionId?: string; result?: unknown } | null;
+    if (!body?.submissionId || body.submissionId !== submissionId) return json({ error: "Invalid submission identity" }, 400);
+    if (url.pathname.endsWith("/result")) {
+      const existing = await this.state.storage.get("result:" + submissionId);
+      if (!existing) await this.state.storage.put("result:" + submissionId, { result: body.result, recordedAt: Date.now() });
+      return json({ stored: true });
+    }
+    const claimed = await claimOnce(this.state.storage, submissionId);
     return json({ claimed }, claimed ? 200 : 409);
   }
 }
@@ -184,23 +199,34 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/health") return json({ ok: true, service: "project-bezos-browser-worker", browserBinding: !!env.BROWSER });
-    if (request.method !== "POST" || url.pathname !== "/jobs/submit") return json({ error: "Not found" }, 404);
+    if (request.method !== "POST" || !["/jobs/submit", "/jobs/result"].includes(url.pathname)) return json({ error: "Not found" }, 404);
     const raw = await request.text();
     const timestamp = request.headers.get("x-pb-timestamp") || "";
     const signature = request.headers.get("x-pb-signature") || "";
     if (!env.APP_HMAC_SECRET || !await verifySignature(env.APP_HMAC_SECRET, timestamp, raw, signature)) return json({ error: "Unauthorized" }, 401);
-    let job: ApprovedJob;
-    try { job = JSON.parse(raw) as ApprovedJob; } catch { return json({ error: "Invalid job" }, 400); }
-    const invalid = validateApprovedJob(job);
+    let job: ApprovedJob | { submissionId: string };
+    try { job = JSON.parse(raw) as ApprovedJob | { submissionId: string }; } catch { return json({ error: "Invalid job" }, 400); }
+    if (url.pathname === "/jobs/result") {
+      if (!job.submissionId || !/^[0-9a-f-]{36}$/i.test(job.submissionId)) return json({ error: "Invalid submission ID" }, 400);
+      const lock = env.SUBMISSION_LOCK.get(env.SUBMISSION_LOCK.idFromName(job.submissionId));
+      const stored = await lock.fetch("https://submission-lock/result?submissionId=" + encodeURIComponent(job.submissionId));
+      return new Response(await stored.text(), { status: stored.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    }
+    const approvedJob = job as ApprovedJob;
+    const invalid = validateApprovedJob(approvedJob);
     if (invalid) return json({ status: "manual_required", errorCode: "JOB_REJECTED", message: invalid }, 422);
-    if (!await verifyDraftFingerprint(job)) return json({ status: "manual_required", errorCode: "DRAFT_HASH_MISMATCH", message: "The dispatched draft does not match its approved fingerprint." }, 422);
-    if (!await hasPublicDns(new URL(job.formUrl).hostname)) return json({ status: "manual_required", errorCode: "DNS_NOT_PUBLIC", message: "The form host could not be confirmed as a public internet address." }, 422);
-    const lockId = env.SUBMISSION_LOCK.idFromName(job.submissionId);
+    if (!await verifyDraftFingerprint(approvedJob)) return json({ status: "manual_required", errorCode: "DRAFT_HASH_MISMATCH", message: "The dispatched draft does not match its approved fingerprint." }, 422);
+    if (!await hasPublicDns(new URL(approvedJob.formUrl).hostname)) return json({ status: "manual_required", errorCode: "DNS_NOT_PUBLIC", message: "The form host could not be confirmed as a public internet address." }, 422);
+    const lockId = env.SUBMISSION_LOCK.idFromName(approvedJob.submissionId);
     const lock = env.SUBMISSION_LOCK.get(lockId);
-    const claim = await lock.fetch("https://submission-lock/claim", { method: "POST", body: JSON.stringify({ submissionId: job.submissionId }) });
+    const claim = await lock.fetch("https://submission-lock/claim?submissionId=" + encodeURIComponent(approvedJob.submissionId), { method: "POST", body: JSON.stringify({ submissionId: approvedJob.submissionId }) });
     if (claim.status === 409) return json({ status: "attempted", errorCode: "DUPLICATE_JOB", message: "This submission was already claimed; it will not be submitted again." }, 409);
     if (!claim.ok) return json({ status: "failed", errorCode: "LOCK_UNAVAILABLE", message: "Could not claim the submission safely." }, 503);
-    const result = await runApprovedSubmission(env, job);
-    return json({ ...result, submissionId: job.submissionId });
+    const result = await runApprovedSubmission(env, approvedJob);
+    await lock.fetch("https://submission-lock/result?submissionId=" + encodeURIComponent(approvedJob.submissionId), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ submissionId: approvedJob.submissionId, result })
+    });
+    return json({ ...result, submissionId: approvedJob.submissionId });
   }
 };

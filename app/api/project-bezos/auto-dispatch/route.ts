@@ -94,18 +94,21 @@ export async function GET(request: Request) {
       }
 
       const completedAt = new Date().toISOString();
+      const transportUnclear = outcome.errorCode === "WORKER_RESPONSE_UNCLEAR";
       const evidence = outcome.status === "submitted" && outcome.evidence && Object.keys(outcome.evidence).length ? outcome.evidence : null;
-      const storedStatus = outcome.status === "submitted" && evidence ? "submitted" : outcome.status === "submitted" ? "attempted" : outcome.status;
+      const storedStatus = transportUnclear ? "queued" : outcome.status === "submitted" && evidence ? "submitted" : outcome.status === "submitted" ? "attempted" : outcome.status;
       await supabase.from("company_form_submissions").update({
         status: storedStatus, submitted_at: storedStatus === "submitted" ? completedAt : null, confirmation_evidence: evidence,
-        last_error_code: storedStatus === "submitted" ? null : (outcome.errorCode || "WORKER_UNCONFIRMED"),
-        last_error_message: storedStatus === "submitted" ? null : (outcome.message || "No verified confirmation was returned.")
+        last_error_code: transportUnclear ? "WORKER_RESPONSE_PENDING" : storedStatus === "submitted" ? null : (outcome.errorCode || "WORKER_UNCONFIRMED"),
+        last_error_message: transportUnclear ? "The worker response was interrupted. Durable result reconciliation is pending; do not retry." : storedStatus === "submitted" ? null : (outcome.message || "No verified confirmation was returned.")
       }).eq("id", submission.id).eq("workspace_id", standing.workspace_id);
-      await supabase.from("company_form_submission_attempts").update({
-        status: storedStatus, finished_at: completedAt, confirmation_evidence: evidence,
-        error_code: storedStatus === "submitted" ? null : (outcome.errorCode || "WORKER_UNCONFIRMED"),
-        error_message: storedStatus === "submitted" ? null : (outcome.message || "No verified confirmation was returned.")
-      }).eq("submission_id", submission.id).eq("attempt_no", attemptNo).eq("workspace_id", standing.workspace_id);
+      if (!transportUnclear) {
+        await supabase.from("company_form_submission_attempts").update({
+          status: storedStatus, finished_at: completedAt, confirmation_evidence: evidence,
+          error_code: storedStatus === "submitted" ? null : (outcome.errorCode || "WORKER_UNCONFIRMED"),
+          error_message: storedStatus === "submitted" ? null : (outcome.message || "No verified confirmation was returned.")
+        }).eq("submission_id", submission.id).eq("attempt_no", attemptNo).eq("workspace_id", standing.workspace_id);
+      }
       await supabase.from("audit_logs").insert({
         workspace_id: standing.workspace_id, actor_id: standing.enabled_by, event_type: DISPATCHED_EVENT,
         entity_type: "company_form_submission", entity_id: submission.id,

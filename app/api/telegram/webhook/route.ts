@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { buildSignedWorkerRequest, interpretWorkerOutcome, type WorkerOutcome } from "../../../../lib/server/submission-dispatch";
+import { checkpointForWorkerOutcome, saveWorkflowCheckpoint } from "../../../../lib/server/project-bezos-workflow";
 
 export const runtime = "nodejs";
 
@@ -77,6 +78,7 @@ export async function POST(request: Request) {
     if (callback?.id && typeof callback.from?.id === "number" && typeof callback.message?.chat?.id === "number" && typeof callback.data === "string") {
       const formCallbackMatch = callback.data.match(/^pbf:([sc]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);
       const callbackMatch = callback.data.match(/^pba:([are]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);
+      const workflowCallbackMatch = callback.data.match(/^pbh:([vc]):([0-9a-f-]{36}):(\d{1,8})$/i);
       const callbackSupabase = createClient(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"), {
         auth: { autoRefreshToken: false, persistSession: false }
       });
@@ -86,7 +88,7 @@ export async function POST(request: Request) {
           body: JSON.stringify({ callback_query_id: callback.id, text: messageText, show_alert: true })
         });
       };
-      if (!callbackMatch && !formCallbackMatch) {
+      if (!callbackMatch && !formCallbackMatch && !workflowCallbackMatch) {
         await answer("This review action is invalid.");
         return NextResponse.json({ ok: true });
       }
@@ -101,6 +103,42 @@ export async function POST(request: Request) {
         .select("role").eq("workspace_id", linked.workspace_id).eq("user_id", linked.user_id).maybeSingle();
       if (!callbackMembership || !["owner", "admin", "member"].includes(callbackMembership.role)) {
         await answer("Your current workspace role cannot approve or change applications.");
+        return NextResponse.json({ ok: true });
+      }
+      if (workflowCallbackMatch) {
+        const [, workflowAction, workflowId, versionText] = workflowCallbackMatch;
+        const expectedVersion = Number(versionText);
+        const { data: workflow } = await callbackSupabase.from("project_bezos_workflow_runs")
+          .select("id,workspace_id,status,version,resume_count,submission_id,checkpoint")
+          .eq("id", workflowId).eq("workspace_id", linked.workspace_id)
+          .eq("status", "waiting_for_human").eq("version", expectedVersion).maybeSingle();
+        if (!workflow) {
+          await answer("This checkpoint is stale, already handled, or belongs to another workspace.");
+          return NextResponse.json({ ok: true });
+        }
+        const nextStatus = workflowAction === "v" ? "completed" : "cancelled";
+        const nextStage = workflowAction === "v" ? "completed" : "cancelled";
+        const { data: resumed, error: resumeError } = await callbackSupabase.from("project_bezos_workflow_runs").update({
+          status: nextStatus, stage: nextStage, pending_reason: null,
+          decision: { action: workflowAction === "v" ? "human_verified_completion" : "human_cancelled", channel: "telegram" },
+          decision_by: linked.user_id, decision_at: new Date().toISOString(),
+          resume_count: (workflow.resume_count || 0) + 1, version: expectedVersion + 1
+        }).eq("id", workflowId).eq("workspace_id", linked.workspace_id)
+          .eq("status", "waiting_for_human").eq("version", expectedVersion).select("id").maybeSingle();
+        if (resumeError || !resumed) {
+          await answer("This checkpoint changed before your decision could be saved. No further action was taken.");
+          return NextResponse.json({ ok: true });
+        }
+        await callbackSupabase.from("audit_logs").insert({
+          workspace_id: linked.workspace_id, actor_id: linked.user_id,
+          event_type: "project_bezos.workflow." + (workflowAction === "v" ? "human_verified" : "cancelled"),
+          entity_type: "project_bezos_workflow_run", entity_id: workflowId,
+          metadata: { submission_id: workflow.submission_id, previous_version: expectedVersion, channel: "telegram" }
+        });
+        await answer(workflowAction === "v" ? "Manual completion recorded." : "Workflow cancelled.");
+        await reply(callback.message.chat.id, workflowAction === "v"
+          ? "PROJECT BEZOS · VERIFIED\nYour manual verification has been recorded. The workflow is complete; the bot will not submit the form again."
+          : "PROJECT BEZOS · CANCELLED\nThe paused workflow is cancelled. No retry or further submission will occur.");
         return NextResponse.json({ ok: true });
       }
       if (formCallbackMatch) {
@@ -135,6 +173,25 @@ export async function POST(request: Request) {
         if (claimError || !claimed) {
           await answer("This approval was already used or the draft changed. No duplicate submission was started.");
           return NextResponse.json({ok:true});
+        }
+        try {
+          await saveWorkflowCheckpoint(callbackSupabase, {
+            workspaceId: linked.workspace_id, submissionId, companyResearchId: submission.company_research_id,
+            idempotencyKey: "form-submission:" + submissionId,
+            createdBy: linked.user_id, stage: "browser_fill", status: "running",
+            checkpoint: { draftSha256: submission.draft_sha256, attempt: (submission.attempt_count || 0) + 1, channel: "telegram" },
+            decision: { action: "approve_exact_draft", callbackIdHash: createHash("sha256").update(callback.id).digest("hex") },
+            decisionBy: linked.user_id
+          });
+        } catch (checkpointError) {
+          console.error("Project Bezos durable checkpoint unavailable; dispatch blocked", checkpointError);
+          await callbackSupabase.from("company_form_submissions").update({
+            status: "manual_required", last_error_code: "WORKFLOW_CHECKPOINT_UNAVAILABLE",
+            last_error_message: "Durable workflow tracking is unavailable. No browser submission was started."
+          }).eq("id", submissionId).eq("workspace_id", linked.workspace_id);
+          await answer("Approval recorded, but durable workflow tracking is unavailable. No form was submitted.");
+          await reply(callback.message.chat.id, "The approval was saved, but the durable workflow checkpoint could not be written. No form was submitted. Please contact the workspace administrator before retrying.");
+          return NextResponse.json({ ok: true });
         }
         if (!workerUrl || !workerSecret) {
           await callbackSupabase.from("company_form_submissions").update({
@@ -183,27 +240,55 @@ export async function POST(request: Request) {
           console.error("Project Bezos browser worker dispatch outcome unclear",error);
         }
         const completedAt=new Date().toISOString();
+        const transportUnclear = outcome.errorCode === "WORKER_RESPONSE_UNCLEAR";
         const finalStatus=outcome.status as "submitted"|"attempted"|"failed"|"manual_required";
         const evidence=finalStatus==="submitted" && outcome.evidence && Object.keys(outcome.evidence).length ? outcome.evidence : null;
-        const storedStatus=finalStatus==="submitted" && evidence ? "submitted" : finalStatus==="submitted" ? "attempted" : finalStatus;
+        const storedStatus=transportUnclear ? "queued" : finalStatus==="submitted" && evidence ? "submitted" : finalStatus==="submitted" ? "attempted" : finalStatus;
         await callbackSupabase.from("company_form_submissions").update({
           status:storedStatus,submitted_at:storedStatus==="submitted"?completedAt:null,confirmation_evidence:evidence,
-          last_error_code:storedStatus==="submitted"?null:(outcome.errorCode||"WORKER_UNCONFIRMED"),
-          last_error_message:storedStatus==="submitted"?null:(outcome.message||"No verified confirmation was returned.")
+          last_error_code:transportUnclear ? "WORKER_RESPONSE_PENDING" : storedStatus==="submitted"?null:(outcome.errorCode||"WORKER_UNCONFIRMED"),
+          last_error_message:transportUnclear ? "The worker response was interrupted. The durable worker result will be reconciled automatically; do not retry." : storedStatus==="submitted"?null:(outcome.message||"No verified confirmation was returned.")
         }).eq("id",submissionId).eq("workspace_id",linked.workspace_id);
-        await callbackSupabase.from("company_form_submission_attempts").update({
-          status:storedStatus,finished_at:completedAt,confirmation_evidence:evidence,
-          error_code:storedStatus==="submitted"?null:(outcome.errorCode||"WORKER_UNCONFIRMED"),
-          error_message:storedStatus==="submitted"?null:(outcome.message||"No verified confirmation was returned.")
-        }).eq("submission_id",submissionId).eq("attempt_no",attemptNo).eq("workspace_id",linked.workspace_id);
+        if (!transportUnclear) {
+          await callbackSupabase.from("company_form_submission_attempts").update({
+            status:storedStatus,finished_at:completedAt,confirmation_evidence:evidence,
+            error_code:storedStatus==="submitted"?null:(outcome.errorCode||"WORKER_UNCONFIRMED"),
+            error_message:storedStatus==="submitted"?null:(outcome.message||"No verified confirmation was returned.")
+          }).eq("submission_id",submissionId).eq("attempt_no",attemptNo).eq("workspace_id",linked.workspace_id);
+        }
+        const workflowResult = checkpointForWorkerOutcome(outcome);
+        let workflowRun: { id: string; version: number; status: string } | null = null;
+        if (!transportUnclear) {
+          try {
+            workflowRun = await saveWorkflowCheckpoint(callbackSupabase, {
+              workspaceId: linked.workspace_id, submissionId, companyResearchId: submission.company_research_id,
+              idempotencyKey: "form-submission:" + submissionId, createdBy: linked.user_id,
+              stage: workflowResult.stage, status: workflowResult.status,
+              pendingReason: workflowResult.pendingReason,
+              checkpoint: { draftSha256: submission.draft_sha256, attempt: attemptNo, workerJobId, submissionStatus: storedStatus, confirmationEvidenceRecorded: storedStatus === "submitted" }
+            });
+          } catch (checkpointError) {
+            console.error("Project Bezos workflow outcome checkpoint failed", checkpointError);
+            await callbackSupabase.from("company_form_submissions").update({
+              status: "manual_required", last_error_code: "WORKFLOW_CHECKPOINT_UPDATE_FAILED",
+              last_error_message: "Submission outcome recorded, but workflow checkpoint update failed. Manual verification required."
+            }).eq("id", submissionId).eq("workspace_id", linked.workspace_id);
+          }
+        }
         await callbackSupabase.from("audit_logs").insert({
-          workspace_id:linked.workspace_id,actor_id:linked.user_id,event_type:"project_bezos.form_submission_"+storedStatus,
+          workspace_id:linked.workspace_id,actor_id:linked.user_id,event_type:transportUnclear ? "project_bezos.form_submission_reconciliation_pending" : "project_bezos.form_submission_"+storedStatus,
           entity_type:"company_form_submission",entity_id:submissionId,
           metadata:{attempt_no:attemptNo,channel:"telegram",draft_sha256:submission.draft_sha256,error_code:outcome.errorCode||null}
         });
-        const summary=storedStatus==="submitted"?"Submission confirmed by the company website.":storedStatus==="manual_required"?"The website requires manual action (CAPTCHA, anti-bot, or unsupported fields).":storedStatus==="failed"?"The website rejected the submission before confirmation.":"The submission outcome is uncertain. Do not retry automatically.";
-        await answer(storedStatus==="submitted"?"Submission confirmed.":storedStatus==="manual_required"?"Manual action required.":storedStatus==="failed"?"Submission failed.":"Attempt recorded; confirmation unclear.");
-        await reply(callback.message.chat.id,"PROJECT BEZOS · "+storedStatus.replace(/_/g," ").toUpperCase()+"\n"+summary+"\nForm: "+submission.form_url+"\nUse /submissions to view the record. "+(storedStatus==="attempted"?"Please check the company website or contact them before attempting again.":""));
+        const summary=transportUnclear ? "The browser worker is still being reconciled. Project Bezos will retrieve its durable result automatically. Do not approve or submit this form again.":storedStatus==="submitted"?"Submission confirmed by the company website.":storedStatus==="manual_required"?"The website requires manual action (CAPTCHA, anti-bot, or unsupported fields).":storedStatus==="failed"?"The website rejected the submission before confirmation.":"The submission outcome is uncertain. Do not retry automatically.";
+        await answer(transportUnclear ? "Worker result pending reconciliation." : storedStatus==="submitted"?"Submission confirmed.":storedStatus==="manual_required"?"Manual action required.":storedStatus==="failed"?"Submission failed.":"Attempt recorded; confirmation unclear.");
+        const workflowMarkup = workflowRun && workflowResult.status === "waiting_for_human" ? {
+          inline_keyboard: [[
+            { text: "I verified completion", callback_data: "pbh:v:" + workflowRun.id + ":" + workflowRun.version },
+            { text: "Cancel workflow", callback_data: "pbh:c:" + workflowRun.id + ":" + workflowRun.version }
+          ]]
+        } : undefined;
+        await reply(callback.message.chat.id, "PROJECT BEZOS · " + (transportUnclear ? "RECONCILIATION PENDING" : storedStatus.replace(/_/g, " ").toUpperCase()) + "\n" + summary + "\nForm: " + submission.form_url + "\nUse /submissions to view the record.", workflowMarkup);
         return NextResponse.json({ok:true});
       }
       const [, action, applicationId, hashPrefix] = callbackMatch!;
@@ -355,6 +440,18 @@ export async function POST(request: Request) {
     }
 
     if (text === "/submissions" || text === "/submissions@OutreachAgentz_bot") {
+      // Opportunistically reconcile interrupted browser jobs when the user checks their history.
+      const recoverySecret = process.env.CRON_SECRET?.trim();
+      if (recoverySecret) {
+        try {
+          await fetch(new URL("/api/project-bezos/recover-submissions", appBaseUrl(request)), {
+            headers: { authorization: "Bearer " + recoverySecret },
+            signal: AbortSignal.timeout(15_000)
+          });
+        } catch (recoveryError) {
+          console.error("Project Bezos on-demand submission recovery could not run", recoveryError);
+        }
+      }
       const { data: submissions, error: submissionsError } = await supabase
         .from("company_form_submissions")
         .select("id,status,form_url,created_at,submitted_at,company_research(company_name)")
