@@ -20,9 +20,12 @@ test("CAPTCHA and unsupported fields are routed to manual handling", () => {
   assert.match(detectManualBarrier({ url:"https://supplier.example/contact", fields:[{type:"file",name:"document"}] }) || "", /field type/);
 });
 
-test("site-managed hidden CSRF fields are preserved while interactive controls remain manual", () => {
+test("site-managed hidden fields and optional checkboxes are allowed; required consent controls stay gated", () => {
   assert.equal(detectManualBarrier({ url: "https://supplier.example/contact", fields: [{ type: "hidden", name: "csrf_token" }] }), null);
-  assert.match(detectManualBarrier({ url: "https://supplier.example/contact", fields: [{ type: "checkbox", name: "privacy_consent", required: true }] }) || "", /field type/);
+  assert.equal(detectManualBarrier({ url: "https://supplier.example/contact", fields: [{ type: "checkbox", name: "newsletter_opt_in", required: false }] }), null);
+  assert.match(detectManualBarrier({ url: "https://supplier.example/contact", fields: [{ type: "checkbox", name: "privacy_consent", required: true }] }) || "", /interactive control/);
+  assert.match(detectManualBarrier({ url: "https://supplier.example/contact", fields: [{ type: "radio", name: "supplier_type", required: true }] }) || "", /interactive control/);
+  assert.match(detectManualBarrier({ url: "https://supplier.example/contact", fields: [{ type: "password", name: "password", required: false }] }) || "", /interactive control/);
 });
 
 test("only explicit confirmation evidence counts as submitted", () => {
