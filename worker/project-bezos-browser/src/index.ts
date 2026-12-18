@@ -39,8 +39,8 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
     const origin = new URL(job.formUrl).origin;
     const publicHostCache = new Map<string, Promise<boolean>>();
     const isCaptchaProvider = (host: string, path: string) =>
-      /(^|\\.)hcaptcha\\.com$/i.test(host) ||
-      /(^|\\.)recaptcha\\.net$/i.test(host) ||
+      /(^|\.)hcaptcha\.com$/i.test(host) ||
+      /(^|\.)recaptcha\.net$/i.test(host) ||
       ((host === "google.com" || host === "www.google.com" || host === "www.gstatic.com") && /recaptcha/i.test(path)) ||
       host === "challenges.cloudflare.com" ||
       (host === "cloudflare.com" && path.includes("/cdn-cgi/challenge-platform/"));
