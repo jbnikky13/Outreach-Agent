@@ -30,3 +30,6 @@ begin
   return new;
 end;
 $function$;
+
+comment on table public.company_form_submission_attempts is
+  'Submission attempt identity is immutable; each queued attempt may receive one terminal outcome update and cannot be changed or deleted afterward.';
