@@ -47,29 +47,47 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
     const title = await page.title();
     const bodyText = await page.evaluate(() => (document.body?.innerText || "").slice(0, 20_000));
     const initialHtml = await page.content();
-    const formInfo = await page.evaluate(() => {
-      const forms = [...document.forms];
-      if (forms.length !== 1) return { count: forms.length, action: "", method: "", fields: [] as Array<{name:string;type:string;required:boolean}> };
-      const form = forms[0];
-      return {
-        count: forms.length,
-        action: form.action,
-        method: (form.method || "get").toUpperCase(),
-        fields: (Array.from(form.elements) as unknown as Array<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>)
-          .filter(el => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)
-          .map(el => ({ name: el.name, type: el instanceof HTMLTextAreaElement ? "textarea" : el instanceof HTMLSelectElement ? "select" : (el.type || "text").toLowerCase(), required: el.required }))
-      };
-    });
-    const barrier = detectManualBarrier({ url: page.url(), title, bodyText, html: initialHtml, fields: formInfo.fields });
+    const formInfo = await page.evaluate((approvedAction) => {
+      const forms = [...document.forms].map((form, index) => {
+        const controls = Array.from(form.elements) as Array<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>;
+        const fields = controls
+          .filter((el): el is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
+            el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)
+          .map(el => {
+            const label = el.id ? document.querySelector('label[for="' + CSS.escape(el.id) + '"]')?.textContent?.trim() : el.closest("label")?.textContent?.trim();
+            return {
+              name: el.name, id: el.id,
+              type: el instanceof HTMLTextAreaElement ? "textarea" : el instanceof HTMLSelectElement ? "select" : (el.type || "text").toLowerCase(),
+              required: el.required, disabled: el.disabled, readOnly: "readOnly" in el ? el.readOnly : false,
+              label: (label || "").slice(0, 160), placeholder: "placeholder" in el ? (el.placeholder || "").slice(0, 160) : "",
+              autocomplete: "autocomplete" in el ? el.autocomplete : "",
+              options: el instanceof HTMLSelectElement ? [...el.options].map(option => ({value: option.value, label: (option.textContent || "").trim().slice(0,120)})).slice(0,80) : []
+            };
+          });
+        const submitControls = controls.filter(el =>
+          (el instanceof HTMLButtonElement && (el.type || "submit") === "submit") ||
+          (el instanceof HTMLInputElement && ["submit","image"].includes(el.type.toLowerCase()))
+        ).map(el => ({name: el.name || "", value: "value" in el ? String(el.value || "").slice(0,120) : "", text: (el.textContent || "").trim().slice(0,120)}));
+        return { index, action: form.action || location.href, method: (form.method || "get").toUpperCase(),
+          fields, submitControls, matchesApprovedAction: (form.action || location.href) === approvedAction };
+      });
+      const selected = forms.find(form => form.matchesApprovedAction);
+      return { count: forms.length, selected: selected || null, forms: forms.map(({index,action,method,fields,submitControls,matchesApprovedAction}) => ({index,action,method,fieldCount:fields.length,submitControls,matchesApprovedAction})) };
+    }, job.formActionUrl);
+    const selectedForm = formInfo.selected;
+    const inspectedFields = selectedForm?.fields ?? [];
+    const barrier = detectManualBarrier({ url: page.url(), title, bodyText, html: initialHtml, fields: inspectedFields });
     if (barrier) return { status: "manual_required" as const, errorCode: "MANUAL_BARRIER", message: barrier };
-    if (formInfo.count !== 1 || formInfo.method !== "POST" || !isPublicHttpsUrl(formInfo.action) || new URL(formInfo.action).origin !== origin) {
-      return { status: "manual_required" as const, errorCode: "FORM_UNSUPPORTED", message: "Expected one static same-origin HTTPS POST form." };
+    if (!selectedForm || !isPublicHttpsUrl(selectedForm.action) || new URL(selectedForm.action).origin !== origin) {
+      return { status: "manual_required" as const, errorCode: "FORM_CHANGED", message: "No live form matches the exact approved action on the verified HTTPS origin." };
     }
-    if (formInfo.action !== job.formActionUrl) return { status: "manual_required" as const, errorCode: "FORM_CHANGED", message: "The live form action differs from the inspected and approved form action." };
+    if (selectedForm.method !== "POST") {
+      return { status: "manual_required" as const, errorCode: "FORM_METHOD_UNSUPPORTED", message: "Only POST forms are eligible; GET forms are not submitted to avoid placing personal data in URLs." };
+    }
 
     const fields = job.draftSnapshot.fieldHints.filter(field => field.name && field.name !== "__submission__");
     if (!fields.length) return { status: "manual_required" as const, errorCode: "NO_FIELD_MAP", message: "No verified field-name mapping exists for this form." };
-    const actualByName = new Map(formInfo.fields.map(field => [field.name, field]));
+    const actualByName = new Map(inspectedFields.map(field => [field.name, field]));
     const assignments: Array<{ name: string; type: string; value: string; required: boolean }> = [];
     for (const hint of fields) {
       const actual = actualByName.get(hint.name!);
@@ -78,7 +96,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
       if (actual.required && (!value.trim() || /^\[REVIEW/i.test(value))) return { status: "manual_required" as const, errorCode: "REQUIRED_FIELD_EMPTY", message: "A required form field has no complete approved value." };
       if (value.trim()) assignments.push({ name: hint.name!, type: actual.type, value, required: actual.required });
     }
-    const requiredMissing = formInfo.fields.filter(field => field.required && !assignments.some(item => item.name === field.name));
+    const requiredMissing = inspectedFields.filter(field => field.required && !assignments.some(item => item.name === field.name));
     if (requiredMissing.length) return { status: "manual_required" as const, errorCode: "UNMAPPED_REQUIRED_FIELD", message: "The live form contains required fields not covered by the approved draft." };
     if (!assignments.length) return { status: "manual_required" as const, errorCode: "NO_MATCHING_FIELDS", message: "No approved values match the live form fields." };
 
