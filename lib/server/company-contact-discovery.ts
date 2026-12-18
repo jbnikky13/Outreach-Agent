@@ -157,7 +157,7 @@ async function inspectRenderedOfficialForm(pageUrl: string): Promise<{
         return !/newsletter|subscribe|search.?form|login|sign.?in|register|account.?form/.test(context);
       } catch { return false; }
     }).map((form: any) => {
-      const fields: DiscoveredField[] = form.fields.slice(0, 40).map((field: any) => ({
+      const fields: DiscoveredField[] = form.fields.filter((field: any) => field?.name || field?.id).slice(0, 40).map((field: any) => ({
         name: cleanMarineText(field?.name || "", 120), id: cleanMarineText(field?.id || "", 120) || undefined,
         label: cleanMarineText(field?.label || field?.placeholder || field?.name || field?.id || "Form field", 120),
         type: cleanMarineText(field?.type || "text", 40).toLowerCase(),
@@ -168,7 +168,7 @@ async function inspectRenderedOfficialForm(pageUrl: string): Promise<{
       }));
       const method = String(form.method || "GET").toUpperCase() === "POST" ? "POST" as const : "GET" as const;
       const supported = ["text","email","tel","url","number","search","date","datetime-local","month","time","textarea","select"];
-      const unsupported = fields.some(field => !supported.includes(field.type) || field.disabled || field.readOnly || (field.required && !field.name));
+      const unsupported = form.fields.some((field: any) => field?.required === true && !field?.name) || fields.some(field => !supported.includes(field.type) || field.disabled || field.readOnly);
       const multipart = /multipart\/form-data/i.test(String(form.enctype || ""));
       const manualReason = method !== "POST" ? "Form uses GET; personal information must not be placed in a URL."
         : multipart || unsupported ? "This form includes an unsupported upload, disabled, read-only, or interactive field."
