@@ -322,7 +322,7 @@ export async function PATCH(request: Request) {
         .filter((item: any) => {
           const key = item?.valueKey || item?.name || item?.id;
           const value = key ? proposedValues[key] : "";
-          return typeof value !== "string" || !value.trim() || /^\\[REVIEW/i.test(value);
+          return typeof value !== "string" || !value.trim() || /^\[REVIEW/i.test(value);
         });
       if (direct && missingRequired.length) {
         return NextResponse.json({
