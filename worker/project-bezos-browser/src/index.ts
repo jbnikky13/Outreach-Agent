@@ -266,7 +266,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
       return { status: "manual_required" as const, errorCode: "FORM_METHOD_UNSUPPORTED", message: "Only POST forms are eligible; GET forms are not submitted to avoid placing personal data in URLs." };
     }
 
-    const hints = job.draftSnapshot.fieldHints.filter(field => field.name && field.name !== "__submission__");
+    const hints = job.draftSnapshot.fieldHints.filter(field => (field.name || field.id) && field.name !== "__submission__");
     const proposedValues = job.draftSnapshot.proposedValues;
     const semanticFields: Array<{ key: string; aliases: string[] }> = [
       { key: "country", aliases: ["country", "nation"] },
@@ -298,8 +298,8 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
     for (const actual of inspectedFields) {
       if (actual.disabled || actual.readOnly || actual.type === "hidden" || !actual.name && !actual.id) continue;
       const metadata = [actual.name, actual.id, actual.label, actual.placeholder, actual.autocomplete].filter(Boolean).join(" ");
-      const exactHint = hints.find(hint => hint.name === actual.name || hint.name === actual.id);
-      const hintedValueKey = exactHint?.valueKey || exactHint?.name;
+      const exactHint = hints.find(hint => hint.name === actual.name || hint.name === actual.id || hint.id === actual.id);
+      const hintedValueKey = exactHint?.valueKey || exactHint?.name || exactHint?.id;
       const semantic = semanticKey(metadata);
       const value = (hintedValueKey ? proposedValues[hintedValueKey] : undefined) || (semantic ? valuesBySemantic.get(semantic) : undefined) || "";
       if (actual.required && (!value.trim() || /^\[REVIEW/i.test(value))) {
