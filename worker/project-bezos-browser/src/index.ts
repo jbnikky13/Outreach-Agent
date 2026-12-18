@@ -67,7 +67,8 @@ async function inspectRenderedContactPage(env: Env, targetUrl: string) {
       })();
     });
     const response = await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 12000 });
-    await new Promise(resolve => setTimeout(resolve, 800));
+    await page.waitForSelector("form", { timeout: 5000 }).catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, 300));
     const inspection = await page.evaluate(() => {
       const forms = [...document.forms].map((form, index) => {
         const controls = Array.from(form.elements) as Array<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>;
@@ -189,6 +190,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
     });
 
     const response = existingSessionId ? null : await page.goto(job.formUrl, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    await page.waitForFunction((action: string) => [...document.forms].some(form => (form.action || location.href) === action), { timeout: 5000 }, job.formActionUrl).catch(() => undefined);
     const httpStatus = response?.status();
     const title = await page.title();
     const bodyText = await page.evaluate(() => (document.body?.innerText || "").slice(0, 20_000));
