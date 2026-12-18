@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { buildSignedWorkerRequest, interpretWorkerOutcome, type WorkerOutcome } from "../../../../lib/server/submission-dispatch";
+import { buildSignedWorkerRequest, buildSignedWorkerResumeRequest, interpretWorkerOutcome, type WorkerOutcome } from "../../../../lib/server/submission-dispatch";
 import { checkpointForWorkerOutcome, saveWorkflowCheckpoint } from "../../../../lib/server/project-bezos-workflow";
 
 export const runtime = "nodejs";
@@ -241,15 +241,16 @@ export async function POST(request: Request) {
         }
         const completedAt=new Date().toISOString();
         const transportUnclear = outcome.errorCode === "WORKER_RESPONSE_UNCLEAR";
-        const finalStatus=outcome.status as "submitted"|"attempted"|"failed"|"manual_required";
+        const captchaPending = outcome.status === "captcha_required";
+        const finalStatus=outcome.status as "submitted"|"attempted"|"failed"|"manual_required"|"captcha_required";
         const evidence=finalStatus==="submitted" && outcome.evidence && Object.keys(outcome.evidence).length ? outcome.evidence : null;
-        const storedStatus=transportUnclear ? "queued" : finalStatus==="submitted" && evidence ? "submitted" : finalStatus==="submitted" ? "attempted" : finalStatus;
+        const storedStatus=transportUnclear || captchaPending ? "queued" : finalStatus==="submitted" && evidence ? "submitted" : finalStatus==="submitted" ? "attempted" : finalStatus;
         await callbackSupabase.from("company_form_submissions").update({
           status:storedStatus,submitted_at:storedStatus==="submitted"?completedAt:null,confirmation_evidence:evidence,
-          last_error_code:transportUnclear ? "WORKER_RESPONSE_PENDING" : storedStatus==="submitted"?null:(outcome.errorCode||"WORKER_UNCONFIRMED"),
-          last_error_message:transportUnclear ? "The worker response was interrupted. The durable worker result will be reconciled automatically; do not retry." : storedStatus==="submitted"?null:(outcome.message||"No verified confirmation was returned.")
+          last_error_code:captchaPending ? "CAPTCHA_HANDOFF" : transportUnclear ? "WORKER_RESPONSE_PENDING" : storedStatus==="submitted"?null:(outcome.errorCode||"WORKER_UNCONFIRMED"),
+          last_error_message:captchaPending ? "Complete the CAPTCHA in the secure Live View, then send /resume " + submissionId + " in this private Telegram chat. The same browser session and approved draft will continue." : transportUnclear ? "The worker response was interrupted. The durable worker result will be reconciled automatically; do not retry." : storedStatus==="submitted"?null:(outcome.message||"No verified confirmation was returned.")
         }).eq("id",submissionId).eq("workspace_id",linked.workspace_id);
-        if (!transportUnclear) {
+        if (!transportUnclear && !captchaPending) {
           await callbackSupabase.from("company_form_submission_attempts").update({
             status:storedStatus,finished_at:completedAt,confirmation_evidence:evidence,
             error_code:storedStatus==="submitted"?null:(outcome.errorCode||"WORKER_UNCONFIRMED"),
@@ -280,15 +281,18 @@ export async function POST(request: Request) {
           entity_type:"company_form_submission",entity_id:submissionId,
           metadata:{attempt_no:attemptNo,channel:"telegram",draft_sha256:submission.draft_sha256,error_code:outcome.errorCode||null}
         });
-        const summary=transportUnclear ? "The browser worker is still being reconciled. Project Bezos will retrieve its durable result automatically. Do not approve or submit this form again.":storedStatus==="submitted"?"Submission confirmed by the company website.":storedStatus==="manual_required"?"The website requires manual action (CAPTCHA, anti-bot, or unsupported fields).":storedStatus==="failed"?"The website rejected the submission before confirmation.":"The submission outcome is uncertain. Do not retry automatically.";
-        await answer(transportUnclear ? "Worker result pending reconciliation." : storedStatus==="submitted"?"Submission confirmed.":storedStatus==="manual_required"?"Manual action required.":storedStatus==="failed"?"Submission failed.":"Attempt recorded; confirmation unclear.");
-        const workflowMarkup = workflowRun && workflowResult.status === "waiting_for_human" ? {
+        const summary=captchaPending
+          ? "CAPTCHA detected. The browser session is paused and preserved. Open the secure Live View, complete the challenge, then send /resume " + submissionId + ". The bot will continue this same approved submission; do not start another attempt."
+          : transportUnclear ? "The browser worker is still being reconciled. Project Bezos will retrieve its durable result automatically. Do not approve or submit this form again." : storedStatus==="submitted"?"Submission confirmed by the company website.":storedStatus==="manual_required"?"This form has an unsupported control or verification barrier that cannot be safely automated. No manual-submit shortcut was used.":storedStatus==="failed"?"The website rejected the submission before confirmation.":"The submission outcome is uncertain. Do not retry automatically.";
+        await answer(captchaPending ? "CAPTCHA handoff ready. Complete it, then use /resume." : transportUnclear ? "Worker result pending reconciliation." : storedStatus==="submitted"?"Submission confirmed.":storedStatus==="manual_required"?"Unsupported form; no submission made.":storedStatus==="failed"?"Submission failed.":"Attempt recorded; confirmation unclear.");
+        const workflowMarkup = workflowRun && workflowResult.status === "waiting_for_human" && !captchaPending ? {
           inline_keyboard: [[
             { text: "I verified completion", callback_data: "pbh:v:" + workflowRun.id + ":" + workflowRun.version },
             { text: "Cancel workflow", callback_data: "pbh:c:" + workflowRun.id + ":" + workflowRun.version }
           ]]
         } : undefined;
-        await reply(callback.message.chat.id, "PROJECT BEZOS · " + (transportUnclear ? "RECONCILIATION PENDING" : storedStatus.replace(/_/g, " ").toUpperCase()) + "\n" + summary + "\nForm: " + submission.form_url + "\nUse /submissions to view the record.", workflowMarkup);
+        const liveViewLine = captchaPending && outcome.liveViewUrl ? "\nSecure Live View (expires in 60 minutes): " + outcome.liveViewUrl : "";
+        await reply(callback.message.chat.id, "PROJECT BEZOS · " + (captchaPending ? "HUMAN VERIFICATION REQUIRED" : transportUnclear ? "RECONCILIATION PENDING" : storedStatus.replace(/_/g, " ").toUpperCase()) + "\n" + summary + liveViewLine + "\nForm: " + submission.form_url + "\nUse /submissions to view the record.", workflowMarkup);
         return NextResponse.json({ok:true});
       }
       const [, action, applicationId, hashPrefix] = callbackMatch!;
@@ -436,6 +440,96 @@ export async function POST(request: Request) {
       .select("role").eq("workspace_id", account.workspace_id).eq("user_id", account.user_id).maybeSingle();
     if (!membership) {
       await reply(chatId, "Your workspace membership is no longer active. Contact the workspace administrator.");
+      return NextResponse.json({ ok: true });
+    }
+
+    const resumeMatch = text.match(/^\/resume(?:@\w+)?\s+([0-9a-f-]{36})$/i);
+    if (resumeMatch) {
+      const submissionId = resumeMatch[1];
+      const { data: submission } = await supabase.from("company_form_submissions")
+        .select("id,workspace_id,company_research_id,form_url,form_action_url,draft_sha256,draft_snapshot,status,attempt_count,worker_job_id,approved_by,last_error_code")
+        .eq("id", submissionId).eq("workspace_id", account.workspace_id).maybeSingle();
+      if (!submission || submission.status !== "queued" || submission.last_error_code !== "CAPTCHA_HANDOFF") {
+        await reply(chatId, "No resumable CAPTCHA handoff was found for that submission in your workspace. The bot will not start a new attempt.");
+        return NextResponse.json({ ok: true });
+      }
+      const { data: workflow } = await supabase.from("project_bezos_workflow_runs")
+        .select("id,version,resume_count,stage,status,checkpoint")
+        .eq("workspace_id", account.workspace_id).eq("submission_id", submissionId)
+        .eq("status", "waiting_for_human").eq("stage", "awaiting_human_intervention").maybeSingle();
+      if (!workflow) {
+        await reply(chatId, "The durable CAPTCHA checkpoint is unavailable. No submission was retried.");
+        return NextResponse.json({ ok: true });
+      }
+      const workerUrl = process.env.PROJECT_BEZOS_WORKER_URL?.trim();
+      const workerSecret = process.env.PROJECT_BEZOS_WORKER_SECRET?.trim();
+      if (!workerUrl || !workerSecret) {
+        await reply(chatId, "The browser worker is not configured. The paused submission remains unchanged.");
+        return NextResponse.json({ ok: true });
+      }
+      const { data: resumedWorkflow } = await supabase.from("project_bezos_workflow_runs").update({
+        stage: "browser_fill", status: "queued", pending_reason: null,
+        decision: { action: "human_completed_captcha", channel: "telegram" },
+        decision_by: account.user_id, decision_at: new Date().toISOString(),
+        resume_count: (workflow.resume_count || 0) + 1, version: workflow.version + 1
+      }).eq("id", workflow.id).eq("workspace_id", account.workspace_id)
+        .eq("status", "waiting_for_human").eq("version", workflow.version).select("id").maybeSingle();
+      if (!resumedWorkflow) {
+        await reply(chatId, "This CAPTCHA checkpoint was already resumed or changed. No duplicate action was started.");
+        return NextResponse.json({ ok: true });
+      }
+      const job = {
+        submissionId, workspaceId: account.workspace_id, formUrl: submission.form_url,
+        formActionUrl: submission.form_action_url, draftSha256: submission.draft_sha256,
+        draftSnapshot: submission.draft_snapshot, issuedAt: Date.now()
+      };
+      let outcome: WorkerOutcome = { status: "attempted", errorCode: "WORKER_RESPONSE_UNCLEAR", message: "The browser worker did not return a verifiable response." };
+      try {
+        const signed = buildSignedWorkerResumeRequest({ workerUrl, workerSecret, job, timestamp: String(Date.now()) });
+        const response = await fetch(signed.url, { method: "POST", headers: signed.headers, body: signed.body, signal: AbortSignal.timeout(45000) });
+        outcome = interpretWorkerOutcome(response.status, await response.json().catch(() => ({})));
+      } catch (resumeError) {
+        console.error("Project Bezos CAPTCHA resume outcome unclear", resumeError);
+      }
+      const captchaPending = outcome.status === "captcha_required";
+      const transportUnclear = outcome.errorCode === "WORKER_RESPONSE_UNCLEAR";
+      const evidence = outcome.status === "submitted" && outcome.evidence && Object.keys(outcome.evidence).length ? outcome.evidence : null;
+      const storedStatus = captchaPending || transportUnclear ? "queued" : outcome.status === "submitted" && evidence ? "submitted" : outcome.status === "submitted" ? "attempted" : outcome.status;
+      const completedAt = new Date().toISOString();
+      await supabase.from("company_form_submissions").update({
+        status: storedStatus, submitted_at: storedStatus === "submitted" ? completedAt : null,
+        confirmation_evidence: evidence,
+        last_error_code: captchaPending ? "CAPTCHA_HANDOFF" : transportUnclear ? "WORKER_RESPONSE_PENDING" : storedStatus === "submitted" ? null : (outcome.errorCode || "WORKER_UNCONFIRMED"),
+        last_error_message: captchaPending ? "CAPTCHA remains active. Complete it in the new Live View link, then use /resume " + submissionId + "." : outcome.message || null
+      }).eq("id", submissionId).eq("workspace_id", account.workspace_id);
+      if (!captchaPending && !transportUnclear) {
+        await supabase.from("company_form_submission_attempts").update({
+          status: storedStatus, finished_at: completedAt, confirmation_evidence: evidence,
+          error_code: storedStatus === "submitted" ? null : (outcome.errorCode || "WORKER_UNCONFIRMED"),
+          error_message: storedStatus === "submitted" ? null : (outcome.message || "No verified confirmation was returned.")
+        }).eq("submission_id", submissionId).eq("attempt_no", submission.attempt_count).eq("workspace_id", account.workspace_id);
+      }
+      const checkpoint = checkpointForWorkerOutcome(outcome);
+      await saveWorkflowCheckpoint(supabase, {
+        workspaceId: account.workspace_id, submissionId, companyResearchId: submission.company_research_id,
+        idempotencyKey: "form-submission:" + submissionId, createdBy: submission.approved_by || account.user_id,
+        stage: checkpoint.stage, status: checkpoint.status, pendingReason: checkpoint.pendingReason,
+        checkpoint: { draftSha256: submission.draft_sha256, attempt: submission.attempt_count, workerJobId: submission.worker_job_id, resumedBy: account.user_id, captchaPending }
+      });
+      await supabase.from("audit_logs").insert({
+        workspace_id: account.workspace_id, actor_id: account.user_id,
+        event_type: captchaPending ? "project_bezos.captcha_handoff_repeated" : "project_bezos.captcha_resume_" + storedStatus,
+        entity_type: "company_form_submission", entity_id: submissionId,
+        metadata: { attempt_no: submission.attempt_count, channel: "telegram", error_code: outcome.errorCode || null }
+      });
+      const liveViewLine = captchaPending && outcome.liveViewUrl ? "\nNew secure Live View (expires in 60 minutes): " + outcome.liveViewUrl : "";
+      await reply(chatId, captchaPending
+        ? "PROJECT BEZOS · CAPTCHA STILL REQUIRED\nThe same browser session remains paused. Complete the challenge, then send /resume " + submissionId + "." + liveViewLine
+        : storedStatus === "submitted"
+          ? "PROJECT BEZOS · SUBMITTED\nThe company website confirmed receipt. The submission has been recorded."
+          : storedStatus === "manual_required"
+            ? "PROJECT BEZOS · AUTOMATION BLOCKED\nThis website requires an unsupported action. The bot did not bypass it or submit a different form."
+            : "PROJECT BEZOS · " + storedStatus.toUpperCase() + "\n" + (outcome.message || "The result is not confirmed. Do not retry this submission."));
       return NextResponse.json({ ok: true });
     }
 
