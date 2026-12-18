@@ -115,7 +115,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
     if (!fields.length) continue;
     const antiBotMarkup = /<(?:iframe|div|section)\b[^>]*(?:captcha|recaptcha|hcaptcha|turnstile|cf-challenge)|verify you are human|complete the captcha/i.test(block + html.slice(0, 50000));
     const supportedTypes = ["text","email","tel","url","number","search","date","datetime-local","month","time","textarea","select"];
-    const unsupported = fields.some(field => field.required && (!supportedTypes.includes(field.type) || field.disabled || field.readOnly));
+    const unsupported = fields.some(field => field.type === "file" || (field.required && (!supportedTypes.includes(field.type) || field.disabled || field.readOnly)));
     const multipart = /enctype=["']multipart\/form-data["']/i.test(open);
     const reason = method !== "POST" ? "Form uses GET; personal information must not be placed in a URL."
       : multipart || unsupported ? "This form includes an unsupported upload or interactive field."
@@ -168,7 +168,7 @@ async function inspectRenderedOfficialForm(pageUrl: string): Promise<{
       }));
       const method = String(form.method || "GET").toUpperCase() === "POST" ? "POST" as const : "GET" as const;
       const supported = ["text","email","tel","url","number","search","date","datetime-local","month","time","textarea","select"];
-      const unsupported = form.fields.some((field: any) => field?.required === true && (!field?.name && !field?.id || field?.disabled === true || field?.readOnly === true || !supported.includes(String(field?.type || "text").toLowerCase()))) || fields.some(field => field.required && (!supported.includes(field.type) || field.disabled || field.readOnly));
+      const unsupported = form.fields.some((field: any) => String(field?.type || "text").toLowerCase() === "file" || (field?.required === true && (!field?.name && !field?.id || field?.disabled === true || field?.readOnly === true || !supported.includes(String(field?.type || "text").toLowerCase())))) || fields.some(field => field.type === "file" || (field.required && (!supported.includes(field.type) || field.disabled || field.readOnly)));
       const multipart = /multipart\/form-data/i.test(String(form.enctype || ""));
       const submitControls = Array.isArray(form.submitControls) ? form.submitControls : [];
       const hasCompatibleSubmit = submitControls.some((control: any) => !control?.formAction || control.formAction === form.action);
