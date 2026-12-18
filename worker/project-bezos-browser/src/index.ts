@@ -486,9 +486,10 @@ export default {
       return json(await inspectRenderedContactPage(env, inspectionRequest.url));
     }
     if (url.pathname === "/jobs/result") {
-      if (!job.submissionId || !/^[0-9a-f-]{36}$/i.test(job.submissionId)) return json({ error: "Invalid submission ID" }, 400);
-      const lock = env.SUBMISSION_LOCK.get(env.SUBMISSION_LOCK.idFromName(job.submissionId));
-      const stored = await lock.fetch("https://submission-lock/result?submissionId=" + encodeURIComponent(job.submissionId));
+      const resultRequest = job as { submissionId?: string };
+      if (!resultRequest.submissionId || !/^[0-9a-f-]{36}$/i.test(resultRequest.submissionId)) return json({ error: "Invalid submission ID" }, 400);
+      const lock = env.SUBMISSION_LOCK.get(env.SUBMISSION_LOCK.idFromName(resultRequest.submissionId));
+      const stored = await lock.fetch("https://submission-lock/result?submissionId=" + encodeURIComponent(resultRequest.submissionId));
       return new Response(await stored.text(), { status: stored.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
     const approvedJob = job as ApprovedJob;
