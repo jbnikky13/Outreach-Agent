@@ -100,7 +100,9 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
     if (requiredMissing.length) return { status: "manual_required" as const, errorCode: "UNMAPPED_REQUIRED_FIELD", message: "The live form contains required fields not covered by the approved draft." };
     if (!assignments.length) return { status: "manual_required" as const, errorCode: "NO_MATCHING_FIELDS", message: "No approved values match the live form fields." };
 
-    const fillResult = await page.evaluate((items, approvedAction) => {\n      const form = [...document.forms].find(candidate => (candidate.action || location.href) === approvedAction);\n      if (!form) return { ok: false, failed: "approved-form" };
+    const fillResult = await page.evaluate((items, approvedAction) => {
+      const form = [...document.forms].find(candidate => (candidate.action || location.href) === approvedAction);
+      if (!form) return { ok: false, failed: "approved-form" };
       const filled: string[] = [];
       for (const item of items) {
         const element = [...form.querySelectorAll("input,textarea,select")].find((candidate) => (candidate as HTMLInputElement).name === item.name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | undefined;
@@ -126,11 +128,11 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
     const beforeSubmitUrl = page.url();
     const hadConfirmationBeforeSubmit = /thank you|successfully submitted|submission (?:was )?received|message (?:has been )?(?:sent|received)|we have received your|we'll be in touch|we will be in touch|reference number/i.test(title + " " + bodyText);
     const navPromise = page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 12_000 }).catch(() => null);
-    await page.evaluate(() => {
-      const form = document.forms[0];
-      if (!form) throw new Error("Form disappeared before submit");
+    await page.evaluate((approvedAction) => {
+      const form = [...document.forms].find(candidate => (candidate.action || location.href) === approvedAction);
+      if (!form) throw new Error("Approved form disappeared before submit");
       form.requestSubmit();
-    });
+    }, job.formActionUrl);
     const navResponse = await navPromise;
     await new Promise(resolve => setTimeout(resolve, 1200));
     const finalUrl = page.url();
