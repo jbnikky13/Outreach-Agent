@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     const callback = update.callback_query;
     if (callback?.id && typeof callback.from?.id === "number" && typeof callback.message?.chat?.id === "number" && typeof callback.data === "string") {
       const formCallbackMatch = callback.data.match(/^pbf:([sc]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);
-      const callbackMatch = callback.data.match(/^pba:([are]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);
+      const callbackMatch = callback.data.match(/^pba:([are]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);\n      const workflowCallbackMatch = callback.data.match(/^pbh:([vc]):([0-9a-f-]{36}):(\\d{1,8})$/i);
       const callbackSupabase = createClient(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"), {
         auth: { autoRefreshToken: false, persistSession: false }
       });
@@ -87,7 +87,7 @@ export async function POST(request: Request) {
           body: JSON.stringify({ callback_query_id: callback.id, text: messageText, show_alert: true })
         });
       };
-      if (!callbackMatch && !formCallbackMatch) {
+      if (!callbackMatch && !formCallbackMatch && !workflowCallbackMatch) {
         await answer("This review action is invalid.");
         return NextResponse.json({ ok: true });
       }
@@ -102,6 +102,42 @@ export async function POST(request: Request) {
         .select("role").eq("workspace_id", linked.workspace_id).eq("user_id", linked.user_id).maybeSingle();
       if (!callbackMembership || !["owner", "admin", "member"].includes(callbackMembership.role)) {
         await answer("Your current workspace role cannot approve or change applications.");
+        return NextResponse.json({ ok: true });
+      }
+      if (workflowCallbackMatch) {
+        const [, workflowAction, workflowId, versionText] = workflowCallbackMatch;
+        const expectedVersion = Number(versionText);
+        const { data: workflow } = await callbackSupabase.from("project_bezos_workflow_runs")
+          .select("id,workspace_id,status,version,submission_id,checkpoint")
+          .eq("id", workflowId).eq("workspace_id", linked.workspace_id)
+          .eq("status", "waiting_for_human").eq("version", expectedVersion).maybeSingle();
+        if (!workflow) {
+          await answer("This checkpoint is stale, already handled, or belongs to another workspace.");
+          return NextResponse.json({ ok: true });
+        }
+        const nextStatus = workflowAction === "v" ? "completed" : "cancelled";
+        const nextStage = workflowAction === "v" ? "completed" : "cancelled";
+        const { data: resumed, error: resumeError } = await callbackSupabase.from("project_bezos_workflow_runs").update({
+          status: nextStatus, stage: nextStage, pending_reason: null,
+          decision: { action: workflowAction === "v" ? "human_verified_completion" : "human_cancelled", channel: "telegram" },
+          decision_by: linked.user_id, decision_at: new Date().toISOString(),
+          resume_count: (workflow.resume_count || 0) + 1, version: expectedVersion + 1
+        }).eq("id", workflowId).eq("workspace_id", linked.workspace_id)
+          .eq("status", "waiting_for_human").eq("version", expectedVersion).select("id").maybeSingle();
+        if (resumeError || !resumed) {
+          await answer("This checkpoint changed before your decision could be saved. No further action was taken.");
+          return NextResponse.json({ ok: true });
+        }
+        await callbackSupabase.from("audit_logs").insert({
+          workspace_id: linked.workspace_id, actor_id: linked.user_id,
+          event_type: "project_bezos.workflow." + (workflowAction === "v" ? "human_verified" : "cancelled"),
+          entity_type: "project_bezos_workflow_run", entity_id: workflowId,
+          metadata: { submission_id: workflow.submission_id, previous_version: expectedVersion, channel: "telegram" }
+        });
+        await answer(workflowAction === "v" ? "Manual completion recorded." : "Workflow cancelled.");
+        await reply(callback.message.chat.id, workflowAction === "v"
+          ? "PROJECT BEZOS · VERIFIED\nYour manual verification has been recorded. The workflow is complete; the bot will not submit the form again."
+          : "PROJECT BEZOS · CANCELLED\nThe paused workflow is cancelled. No retry or further submission will occur.");
         return NextResponse.json({ ok: true });
       }
       if (formCallbackMatch) {
@@ -218,7 +254,7 @@ export async function POST(request: Request) {
         }).eq("submission_id",submissionId).eq("attempt_no",attemptNo).eq("workspace_id",linked.workspace_id);
         const workflowResult = checkpointForWorkerOutcome(outcome);
         try {
-          await saveWorkflowCheckpoint(callbackSupabase, {
+          const workflowRun = await saveWorkflowCheckpoint(callbackSupabase, {
             workspaceId: linked.workspace_id, submissionId, companyResearchId: submission.company_research_id,
             idempotencyKey: "form-submission:" + submissionId, createdBy: linked.user_id,
             stage: workflowResult.stage, status: workflowResult.status,
@@ -239,7 +275,13 @@ export async function POST(request: Request) {
         });
         const summary=storedStatus==="submitted"?"Submission confirmed by the company website.":storedStatus==="manual_required"?"The website requires manual action (CAPTCHA, anti-bot, or unsupported fields).":storedStatus==="failed"?"The website rejected the submission before confirmation.":"The submission outcome is uncertain. Do not retry automatically.";
         await answer(storedStatus==="submitted"?"Submission confirmed.":storedStatus==="manual_required"?"Manual action required.":storedStatus==="failed"?"Submission failed.":"Attempt recorded; confirmation unclear.");
-        await reply(callback.message.chat.id,"PROJECT BEZOS · "+storedStatus.replace(/_/g," ").toUpperCase()+"\n"+summary+"\nForm: "+submission.form_url+"\nUse /submissions to view the record. "+(storedStatus==="attempted"?"Please check the company website or contact them before attempting again.":""));
+        const workflowMarkup = workflowRun && workflowResult.status === "waiting_for_human" ? {
+          inline_keyboard: [[
+            { text: "I verified completion", callback_data: "pbh:v:" + workflowRun.id + ":" + workflowRun.version },
+            { text: "Cancel workflow", callback_data: "pbh:c:" + workflowRun.id + ":" + workflowRun.version }
+          ]]
+        } : undefined;
+        await reply(callback.message.chat.id,"PROJECT BEZOS · "+storedStatus.replace(/_/g," ").toUpperCase()+"\\n"+summary+"\\nForm: "+submission.form_url+"\\nUse /submissions to view the record. "+(storedStatus==="attempted"?"Please check the company website or contact them before attempting again.":"), workflowMarkup);
         return NextResponse.json({ok:true});
       }
       const [, action, applicationId, hashPrefix] = callbackMatch!;
