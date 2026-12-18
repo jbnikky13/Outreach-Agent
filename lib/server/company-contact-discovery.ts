@@ -102,7 +102,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
       const tag = item[0], kind = item[1].toLowerCase();
       const type = (attr(tag, "type") || (kind === "input" ? "text" : kind)).toLowerCase();
       const name = attr(tag, "name");
-      if (!name || ["hidden","submit","button","reset"].includes(type)) continue;
+      if ((!name && !attr(tag, "id")) || ["hidden","submit","button","reset"].includes(type)) continue;
       const id = attr(tag, "id");
       const labelMatch = id ? [...block.matchAll(/<label\b[^>]*>[\s\S]*?<\/label>/gi)].find(label => {
         const openLabel = label[0].match(/^<label\b[^>]*>/i)?.[0] || "";
