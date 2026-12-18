@@ -80,6 +80,7 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
         const fieldKey = field.name || field.id || "";
         const key = (field.name + " " + field.id + " " + field.label + " " + (field.placeholder || "") + " " + (field.autocomplete || "")).toLowerCase();
         let value = "";
+        const nameParts = facts.contactName.trim().split(/\\s+/).filter(Boolean);
         if (/e.?mail/.test(key)) value = facts.email;
         else if (/phone|mobile|telephone/.test(key)) value = facts.phone;
         else if (/country/.test(key)) value = facts.country;
@@ -87,10 +88,18 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
         else if (/city|town/.test(key)) value = facts.city;
         else if (/state|province|county/.test(key)) value = facts.state;
         else if (/street|address|address.?line/.test(key)) value = facts.streetAddress;
-        else if (/contact.?name|full.?name|first.?name|last.?name|your.?name|^name$/.test(key)) value = facts.contactName;
+        else if (/first.?name/.test(key)) value = nameParts[0] || facts.contactName;
+        else if (/last.?name|surname/.test(key)) value = nameParts.slice(1).join(" ") || facts.contactName;
+        else if (/contact.?name|full.?name|your.?name|^name$/.test(key)) value = facts.contactName;
         else if (/company|organisation|organization|business.?name/.test(key)) value = facts.businessName;
         else if (/website|url/.test(key)) value = "";
-        else if (/subject|title/.test(key)) value = genericDraft.subject;
+        else if (/subject|title/.test(key)) {
+          const options = field.options || [];
+          value = options.find(option => /supplier|procurement|vendor|cooperation/i.test(option))
+            || options.find(option => /sales|business|general/i.test(option))
+            || (field.required ? genericDraft.subject : "");
+        }
+        else if (field.type === "select") value = "";
         else if (/message|enquir|comment|description/.test(key)) value = generic.message;
         else if (/location|region/.test(key)) value = facts.operatingArea;
         values[fieldKey] = value || (field.required ? "[REVIEW AND COMPLETE THIS REQUIRED FIELD]" : "");
