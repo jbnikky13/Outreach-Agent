@@ -261,7 +261,7 @@ export async function POST(request: Request) {
     }
     if (action === "process_queue") {
       const sector = cleanMarineText(body?.sector, 180) || "manufacturing";
-      const targetLocation = cleanMarineText(body?.location, 180) || "Nigeria";
+      const targetLocation = cleanMarineText(body?.location, 180);
       const requested = Math.max(1, Math.min(2, Number(body?.batchSize) || 2));
       const { data: pending, error: pendingError } = await supabase.from("project_bezos_company_candidates")
         .select("id,source,jurisdiction_code,registration_number,company_name,company_status,company_type,registered_location,registry_url,attempts,cac_verified_at,registry_verified_at")

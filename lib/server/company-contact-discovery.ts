@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { cleanMarineText, marineDomainOf, marinePublicHttpsUrl } from "./marine-discovery";
+import { cleanMarineText, isNonCompanyResult, marineDomainOf, marinePublicHttpsUrl } from "./marine-discovery";
 
 export type DiscoveredField = { name: string; label: string; type: string; required: boolean; options?: string[] };
 export type DiscoveredContact = {
@@ -116,7 +116,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
 }
 export async function discoverOfficialCompanyContact(candidateUrl: string, searchTitle: string, industry: "manufacturing" | "marine" = "manufacturing"): Promise<DiscoveredContact | null> {
   const candidate = marinePublicHttpsUrl(candidateUrl);
-  if (!candidate || DIRECTORY_HOST.test(marineDomainOf(candidate)) || ARTICLE_TITLE.test(searchTitle)) return null;
+  if (!candidate || DIRECTORY_HOST.test(marineDomainOf(candidate)) || ARTICLE_TITLE.test(searchTitle) || isNonCompanyResult({ title: "", url: candidate })) return null;
   try {
     const home = await safeFetch(candidate), origin = new URL(home.url).origin;
     const homeText = stripTags(home.html).slice(0, 30000), companyName = companyNameFrom(home.html);

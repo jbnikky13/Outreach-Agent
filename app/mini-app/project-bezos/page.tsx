@@ -20,8 +20,9 @@ const statusLabel = (value:string) => value.replace(/_/g," ").replace(/\\b\\w/g,
 export default function ProjectBezosPage() {
   const [mode,setMode] = useState<"companies"|"contracts">("companies");
   const [service,setService] = useState("All manufacturing sectors");
-  const [location,setLocation] = useState("Nigeria and West Africa");
+  const [location,setLocation] = useState("");
   const [keywords,setKeywords] = useState("manufacturer, factory, procurement, supplier registration");
+  const [count,setCount] = useState(10);
   const [results,setResults] = useState<SearchResult[]>([]);
   const [selectedCompanyId,setSelectedCompanyId] = useState("");
   const [companies,setCompanies] = useState<Company[]>([]);
@@ -112,11 +113,12 @@ export default function ProjectBezosPage() {
   async function search() {
     setBusy("search");setError("");setNotice("");setResults([]);
     try {
-      const response=await fetch("/api/telegram/marine-opportunities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"search",mode,service,location,keywords})});
+      const response=await fetch("/api/telegram/marine-opportunities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"search",mode,service,location,keywords,count})});
       const data=await response.json();
       if(!response.ok) throw new Error(data.error || "Search failed.");
       setResults(data.results || []);setQueryUsed(data.query || "");
-      setNotice((data.count || 0)+" web results found. Treat each as an unverified lead until its original source is checked.");
+      const d=data.diagnostics;
+      setNotice(d ? `Searched ${d.searched} web results, checked ${d.candidates} companies, verified ${d.verified} of ${d.requested} requested (${d.withContactForm} with a contact form).` : (data.count || 0)+" web results found. Treat each as an unverified lead until its original source is checked.");
     } catch(cause) {setError(cause instanceof Error?cause.message:"Company search failed.");}
     finally {setBusy("");}
   }
@@ -260,7 +262,8 @@ export default function ProjectBezosPage() {
       <div className="tg-tabs"><button type="button" className={mode==="companies"?"active":""} onClick={()=>{setMode("companies");setResults([]);}}>Find companies</button><button type="button" className={mode==="contracts"?"active":""} onClick={()=>{setMode("contracts");setResults([]);}}>Find tenders & contracts</button></div>
       <div className="tg-form">
         <label>Industry / service category<select value={service} onChange={e=>setService(e.target.value)}>{sectors.map(item=><option key={item} value={item}>{item}</option>)}</select></label>
-        <label>Target geography<input value={location} onChange={e=>setLocation(e.target.value)}/></label>
+        <label>Target country or region<input value={location} onChange={e=>setLocation(e.target.value)} placeholder="e.g. Dubai, UAE"/></label>
+        <label>Number of companies<input type="number" min={1} max={30} value={count} onChange={e=>setCount(Math.min(30,Math.max(1,Number(e.target.value)||1)))}/></label>
         <label>Additional search terms<input value={keywords} onChange={e=>setKeywords(e.target.value)} placeholder="Ports, operators, locations, vessel type…"/></label>
         <button className="tg-primary" type="button" disabled={!!busy||!service.trim()||!location.trim()} onClick={search}>{busy==="search"?"Searching the web…":mode==="companies"?(service.startsWith("Marine services:")?"Search marine companies":"Search manufacturers"):"Search tenders and contracts"}</button>
         <a className="tg-small-action" href={`https://www.google.com/search?q=${encodeURIComponent(googleSearchQuery)}`} target="_blank" rel="noreferrer">Open Google Search for these criteria</a>

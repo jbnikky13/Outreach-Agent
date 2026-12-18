@@ -36,11 +36,17 @@ export function buildMarineSearchQuery(input: { mode: "companies" | "contracts";
   const allServices = ["offshore support vessel charter", "tugboats and barges", "marine logistics and crew transfer", "ship chandling and marine supplies", "port and terminal support", "vessel maintenance and repair", "mooring and towing", "diving and subsea support", "marine equipment procurement", "crew supply and manning", "waste management and environmental services", "general marine support"];
   const selectedService = cleanMarineText(input.service, 500) || "All marine services";
   const service = /^all marine services$/i.test(selectedService) ? allServices.join(", ") : selectedService;
-  const location = cleanMarineText(input.location, 180) || "Nigeria and Gulf of Guinea";
+  const location = cleanMarineText(input.location, 180) || "the target geography";
   const extra = cleanMarineText(input.keywords, 500);
   return input.mode === "contracts"
     ? `Find current or recently announced marine services procurement opportunities in ${location}: ${service}. Prioritize official operator, port authority, NipeX, government procurement, EPC and company supplier portals. Search for tenders, RFQs, EOIs, vendor registration, vessel charter, offshore support, marine logistics and subcontracting. ${extra}. Return source pages, not generic advice.`
     : `Identify companies operating in ${location} that procure, subcontract or partner for ${service}. Prioritize oil and gas operators, offshore EPC contractors, vessel owners/operators, ports, terminals, shipyards and marine logistics firms. Find official websites, supplier/vendor registration pages and procurement contact pages. ${extra}. Return company-specific source pages.`;
+}
+export function buildCompanyDiscoveryQuery(input: { service: string; location: string; keywords?: string }): string {
+  const service = cleanMarineText(input.service, 200).replace(/^marine services:\s*/i, "") || "marine services";
+  const location = cleanMarineText(input.location, 120) || "the target geography";
+  const extra = cleanMarineText(input.keywords, 200);
+  return [service, "companies", location, extra, "official website contact"].filter(Boolean).join(" ");
 }
 export function isGenericCompanyDirectoryResult(result: { title: string; url: string; content?: string }): boolean {
   const title = cleanMarineText(result.title, 500).toLowerCase();
@@ -51,10 +57,27 @@ export function isGenericCompanyDirectoryResult(result: { title: string; url: st
   return genericTitle.test(title) || directoryHost.test(host);
 }
 
+const NON_COMPANY_HOSTS = [
+  /(^|\.)(wikipedia|wikidata)\.org$/i, /(^|\.)(linkedin|facebook|instagram|x|twitter|youtube|tiktok|reddit|quora|medium|pinterest)\.(com|org)$/i,
+  /(^|\.)(crunchbase|glassdoor|indeed|zoominfo|dnb|bizapedia|opencorporates|gleif|yelp|tripadvisor)\.(com|org|co\.uk)$/i,
+  /(^|\.)(bloomberg|reuters|forbes|cnbc|ft|wsj|nytimes|bbc|cnn|lloydslist|marinetraffic|vesselfinder|marinelink|offshore-technology|maritime-executive)\.(com|co\.uk|org)$/i,
+  /(^|\.)(google|bing|duckduckgo|yahoo)\.[a-z.]+$/i, /^news\./i
+];
+const NON_COMPANY_PATH = /\/(news|blog|blogs|article|articles|press|press-releases|insights|resources|directory|directories|database|tag|tags|category|categories|guide|guides|reviews|magazine|wiki|list|lists)(\/|$|\.html?$)/i;
+const NON_COMPANY_TITLE = /\b(top\s+\d+|best\s+\d+|list of|guide to|how to|what is|what are|news:|blog|press release|article|market report|market size|directory|database|yellow pages|reviews?)\b/i;
+
+export function isNonCompanyResult(result: { title: string; url: string }): boolean {
+  let path = "";
+  try { path = new URL(result.url).pathname.toLowerCase(); } catch { return true; }
+  const host = marineDomainOf(result.url);
+  if (!host || NON_COMPANY_HOSTS.some(pattern => pattern.test(host))) return true;
+  return NON_COMPANY_PATH.test(path) || NON_COMPANY_TITLE.test(cleanMarineText(result.title, 500));
+}
+
 export function filterIndividualCompanyResults<T extends { title: string; url: string; content?: string }>(results: T[]): T[] {
   const seen = new Set<string>();
   return results.filter((result) => {
-    if (isGenericCompanyDirectoryResult(result)) return false;
+    if (isGenericCompanyDirectoryResult(result) || isNonCompanyResult(result)) return false;
     const domain = marineDomainOf(result.url);
     const key = domain || result.url.toLowerCase();
     if (!key || seen.has(key)) return false;
@@ -83,7 +106,7 @@ export function buildManufacturingSearchQuery(input: { mode: "companies" | "cont
   ];
   const selected = cleanMarineText(input.service, 500) || "All manufacturing sectors";
   const sector = /^all manufacturing sectors$/i.test(selected) ? sectors.join(", ") : selected;
-  const location = cleanMarineText(input.location, 180) || "Nigeria and West Africa";
+  const location = cleanMarineText(input.location, 180) || "the target geography";
   const extra = cleanMarineText(input.keywords, 500);
   return input.mode === "contracts"
     ? `Find current or recently announced manufacturing procurement opportunities in ${location}: ${sector}. Prioritize official manufacturer, industrial group, government procurement, EPC, distributor and company supplier portals. Search for tenders, RFQs, EOIs, vendor registration, contract manufacturing, raw-material supply, packaging, maintenance and subcontracting. ${extra}. Return source pages, not generic advice.`
