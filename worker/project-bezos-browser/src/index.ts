@@ -37,13 +37,56 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
     page.setDefaultNavigationTimeout(25_000);
     page.setDefaultTimeout(8_000);
     const origin = new URL(job.formUrl).origin;
+    const publicHostCache = new Map<string, Promise<boolean>>();
+    const isCaptchaProvider = (host: string, path: string) =>
+      /(^|\\.)hcaptcha\\.com$/i.test(host) ||
+      /(^|\\.)recaptcha\\.net$/i.test(host) ||
+      ((host === "google.com" || host === "www.google.com" || host === "www.gstatic.com") && /recaptcha/i.test(path)) ||
+      host === "challenges.cloudflare.com" ||
+      (host === "cloudflare.com" && path.includes("/cdn-cgi/challenge-platform/"));
+    const isTrustedStaticCdn = (host: string) =>
+      ["cdnjs.cloudflare.com","cdn.jsdelivr.net","unpkg.com","ajax.googleapis.com","code.jquery.com"].includes(host);
     await page.setRequestInterception(true);
     page.on("request", request => {
-      try {
-        const url = new URL(request.url());
-        if (["data:", "about:"].includes(url.protocol) || url.origin === origin) void request.continue();
-        else void request.abort("blockedbyclient");
-      } catch { void request.abort("blockedbyclient"); }
+      void (async () => {
+        try {
+          const url = new URL(request.url());
+          if (["data:", "about:"].includes(url.protocol) || url.origin === origin) {
+            await request.continue();
+            return;
+          }
+          if (!isPublicHttpsUrl(url.toString())) {
+            await request.abort("blockedbyclient");
+            return;
+          }
+          const host = url.hostname.toLowerCase();
+          let publicHost = publicHostCache.get(host);
+          if (!publicHost) {
+            publicHost = hasPublicDns(host);
+            publicHostCache.set(host, publicHost);
+          }
+          if (!await publicHost) {
+            await request.abort("blockedbyclient");
+            return;
+          }
+          const method = request.method().toUpperCase();
+          const resourceType = request.resourceType();
+          const captchaProvider = isCaptchaProvider(host, url.pathname);
+          const isSubframeNavigation = request.isNavigationRequest() && request.frame() !== page.mainFrame();
+          const allowCaptchaRequest = captchaProvider && (
+            (isSubframeNavigation && method === "GET") ||
+            (["GET","POST","OPTIONS"].includes(method) && ["script","xhr","fetch","image","stylesheet","font","document"].includes(resourceType))
+          );
+          const allowStaticAsset = method === "GET" && (
+            ["image","stylesheet","font","media"].includes(resourceType) ||
+            (resourceType === "script" && isTrustedStaticCdn(host))
+          );
+          if (allowCaptchaRequest || allowStaticAsset) await request.continue();
+          else await request.abort("blockedbyclient");
+        } catch {
+          try { await request.abort("blockedbyclient"); } catch { /* request already settled */ }
+        }
+      })();
     });
 
     const response = existingSessionId ? null : await page.goto(job.formUrl, { waitUntil: "domcontentloaded", timeout: 25_000 });
