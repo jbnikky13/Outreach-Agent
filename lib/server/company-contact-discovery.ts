@@ -144,7 +144,7 @@ async function inspectRenderedOfficialForm(pageUrl: string): Promise<{
     const signed = buildSignedWorkerInspectionRequest({ workerUrl, workerSecret, pageUrl, timestamp: String(Date.now()) });
     const response = await fetch(signed.url, {
       method: "POST", headers: signed.headers, body: signed.body,
-      cache: "no-store", signal: AbortSignal.timeout(30000)
+      cache: "no-store", signal: AbortSignal.timeout(15000)
     });
     if (!response.ok) return null;
     const payload = await response.json() as any;
@@ -203,7 +203,7 @@ export async function discoverOfficialCompanyContact(candidateUrl: string, searc
     if (!domainNameMatch && !organizationSchema) return null;
     const links = discoverLinks(home.html, home.url, origin);
     const pages = [home, ...(await Promise.all(links.slice(0, 5).map(url => safeFetch(url).catch(() => null)))).filter((item): item is NonNullable<typeof item> => !!item)];
-    for (const page of pages.slice(0, 3)) {
+    for (const page of pages.slice(0, 2)) {
       const staticForm = inspectOfficialHtmlForm(page.html, page.url);
       const form = staticForm && !staticForm.manualReason ? staticForm : await inspectRenderedOfficialForm(page.url) || staticForm;
       if (!form) continue;
