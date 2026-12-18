@@ -1,30 +1,38 @@
 # Project Bezos
 
-Project Bezos is a Telegram-first job discovery and application-preparation workspace built with Next.js, Supabase and Telegram.
+Project Bezos is a Telegram-first B2B lead discovery and contact-form outreach workspace for JFK Marine Services, built with Next.js, Supabase, Telegram and a secured browser worker.
 
-## Supported workflow
+## Primary workflow
 
-1. A workspace owner invites a candidate. There is no public signup.
-2. The candidate signs in to the invited account and links Telegram with a short-lived, single-use code.
-3. The candidate maintains a verified profile and job preferences.
-4. Project Bezos discovers vacancies from supported public job feeds and matches them against the candidate profile.
-5. The candidate reviews vacancy sources and can confirm the employer's official vacancy URL.
-6. The system prepares tailored application drafts and likely form answers.
-7. The candidate edits, reviews and explicitly approves a specific draft version.
-8. Approved drafts can be used to prepare a one-time browser form-fill handoff. The system does not submit applications automatically.
+1. Configure a target market, country or region, and industry such as marine operators, ship chandlers, vessel managers, offshore companies, ports, terminals and shipyards.
+2. Discover individual companies through Google Places, Tavily and supported public company registries.
+3. Treat Maps and registry results as candidates until the official company website is independently verified.
+4. Inspect official contact, procurement and supplier-registration pages and identify the actual form fields.
+5. Prepare a separate editable inquiry for each company. When `GEMINI_API_KEY` is configured, Gemini creates a company-aware message from verified public website context; otherwise the saved default inquiry is used.
+6. Review and edit each draft, then send the exact version to the user's private Telegram chat for explicit approval.
+7. Submit only supported forms after approval. CAPTCHA, anti-bot, dynamic forms, hidden verification/session fields and unsupported controls remain manual.
+8. Record immutable submission snapshots, individual attempts and confirmation evidence. A click alone is never recorded as a successful submission.
 
-## Safety boundaries
+## Outreach facts and safeguards
 
-- No mailbox connection is required for the job-search workflow.
-- No application is submitted automatically.
-- Approval is bound to an exact draft version; editing creates a new version and invalidates prior approval.
-- Telegram webhook requests are validated using Telegram's configured secret token.
-- Mini App sessions are created only after validating Telegram's signed initialization data and checking workspace membership.
-- Candidate data and application records are workspace-scoped through Supabase access controls.
+- JFK Marine Services may be described as providing or arranging ship chandelling, vessel supplies, technical marine services, marine documentation and charter support.
+- Do not claim vessel ownership, fleet size, certifications, insurance, equipment ownership, contracts, customers or experience unless the user has supplied and verified those facts.
+- Google Places results are leads to investigate, not proof of legal registration or official website identity.
+- Gemini is optional and its key stays server-side. If unavailable or rate-limited, draft generation falls back to the saved editable message.
+- No CAPTCHA or anti-bot bypass, no duplicate approval execution, and no automatic outreach without explicit user approval.
+
+## Architecture
+
+- Telegram bot and Mini App: user interface and approval controls.
+- Next.js server routes: authenticated workspace operations and provider orchestration.
+- Google Places and Tavily: company discovery and website discovery.
+- Public registries: candidate sourcing and jurisdiction-specific evidence.
+- Supabase: workspace-isolated companies, editable drafts and immutable submission ledger.
+- Cloudflare Browser Worker: constrained browser submission for supported public HTTPS forms.
 
 ## Environment
 
-See `.env.example` for the Project Bezos runtime configuration. Never commit Supabase service-role keys, Telegram bot tokens, webhook secrets or AI provider keys.
+See `.env.example`. Relevant server-only keys include `GOOGLE_MAPS_API_KEY`, `TAVILY_API_KEY`, optional `GEMINI_API_KEY`, Supabase service-role credentials, and the Telegram/Worker secrets. Never expose these in client code or commit their values.
 
 ## Development checks
 
@@ -32,4 +40,4 @@ See `.env.example` for the Project Bezos runtime configuration. Never commit Sup
 - `npm test`
 - `npm run build`
 
-The pull-request workflow runs these checks. Production releases are made from reviewed changes on `main`.
+Production changes are made from reviewed pull requests on `main`. Do not use a Preview Mini App for user acceptance testing.

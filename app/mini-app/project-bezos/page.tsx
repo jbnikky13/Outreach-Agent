@@ -221,8 +221,8 @@ export default function ProjectBezosPage() {
   }
 
   return <main className="tg-shell">
-    <header className="tg-header"><div className="tg-brand"><div className="tg-mark">PB</div><div><b>PROJECT BEZOS</b><span>Company contact-form assistant</span></div></div><span className="tg-note">Private Telegram workspace</span></header>
-    <section className="tg-welcome"><p className="tg-eyebrow">COMPANY BUSINESS DEVELOPMENT</p><h1>Find a company. Prepare its contact form.</h1><p>Search across manufacturing and marine services, save official company contact or supplier-registration pages, then prepare tailored, editable form answers from your saved company profile. Review and enter everything yourself.</p></section>
+    <header className="tg-header"><div className="tg-brand"><div className="tg-mark">PB</div><div><b>PROJECT BEZOS</b><span>Global B2B marine outreach</span></div></div><span className="tg-note">Private Telegram workspace</span></header>
+    <section className="tg-welcome"><p className="tg-eyebrow">COMPANY BUSINESS DEVELOPMENT</p><h1>Find potential customers. Prepare company-specific inquiries.</h1><p>Search across manufacturing and marine services, save official company contact or supplier-registration pages, then prepare tailored, editable form answers from your saved company profile. Review and enter everything yourself.</p></section>
     {(error||notice)&&<section className={error?"tg-message tg-message-error":"tg-message"} role={error?"alert":"status"}>{error||notice}<button onClick={()=>{setError("");setNotice("");}} aria-label="Dismiss">×</button></section>}
 
     <section className="tg-panel">

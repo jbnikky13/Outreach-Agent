@@ -22,6 +22,44 @@ function cleanMessage(value: unknown, max = 2000): string | null {
   const normalized = value.replace(/\r\n?/g, "\n").trim();
   return normalized ? normalized.slice(0, max) : null;
 }
+
+async function generateCompanySpecificInquiry(input: {
+  senderName: string; companyName: string; officialWebsite: string; companySummary: string; fallback: string;
+}): Promise<string> {
+  const fallback = cleanMessage(input.fallback, 1600) || "Hello,\\nWe would welcome the opportunity to discuss how JFK Marine Services could support your marine requirements. Please let us know the appropriate procurement contact or supplier-registration process.";
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return fallback;
+  const prompt = [
+    "Write one concise, professional B2B outreach message for a contact or procurement form.",
+    "Sender: " + (input.senderName || "JFK Marine Services"),
+    "Sender capabilities: ship chandelling, vessel supplies, technical marine services, marine documentation, and charter support.",
+    "Target company: " + input.companyName,
+    "Official website: " + input.officialWebsite,
+    "Verified public website context: " + clean(input.companySummary, 1800),
+    "Purpose: introduce the sender as a potential marine services supplier and ask about relevant requirements, procurement contacts, or supplier onboarding.",
+    "Use only the sender capabilities listed above. Do not claim vessel ownership, fleet size, certifications, insurance, equipment ownership, contracts, customers, or experience not explicitly supplied.",
+    "Do not pretend to know the target company's current needs. Do not ask to procure the target company's services.",
+    "Return only the message body, 70 to 120 words, no subject line, no markdown, no invented personal names."
+  ].join("\\n");
+  try {
+    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 220 } }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!response.ok) return fallback;
+    const payload = await response.json();
+    const generated = Array.isArray(payload?.candidates?.[0]?.content?.parts)
+      ? payload.candidates[0].content.parts.map((part: { text?: string }) => part.text || "").join("\\n").trim()
+      : "";
+    const message = cleanMessage(generated, 1600);
+    return message && message.length >= 40 ? message : fallback;
+  } catch {
+    return fallback;
+  }
+}
 type SearchResult = { title: string; url: string; content: string; score: number };
 async function ensureContactDraft(supabase: any, workspaceId: string, userId: string, company: { id: string; company_name: string }, formUrl: string) {
   if (!formUrl) return null;
@@ -66,6 +104,13 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
       const facts = {
         businessName: profile?.company_name || "", contactName: profile?.contact_person || "", country: profile?.contact_country || "", streetAddress: profile?.contact_street_address || "", city: profile?.contact_city || "", state: profile?.contact_state || "", zipCode: profile?.contact_zip_code || "", email: profile?.contact_email || "", phone: profile?.contact_phone || "", inquiryMessage: cleanMessage(profile?.default_contact_message) || "", operatingArea: profile?.operating_regions || "", capabilityNotes: profile?.description || ""
       };
+      facts.inquiryMessage = await generateCompanySpecificInquiry({
+        senderName: facts.businessName || "JFK Marine Services",
+        companyName: discovered.companyName,
+        officialWebsite: discovered.officialWebsite,
+        companySummary: discovered.companySummary || result.content,
+        fallback: facts.inquiryMessage || buildMarineContactDraft(discovered.companyName, facts).message
+      });
       const genericDraft = buildMarineContactDraft(discovered.companyName, facts);
       const generic = genericDraft.values;
       const values: Record<string,string> = {};

@@ -6,6 +6,7 @@ export type DiscoveredField = { name: string; label: string; type: string; requi
 export type DiscoveredContact = {
   officialWebsite: string;
   companyName: string;
+  companySummary: string;
   contactUrl: string | null;
   formAction: string | null;
   method: "GET" | "POST" | null;
@@ -135,10 +136,10 @@ export async function discoverOfficialCompanyContact(candidateUrl: string, searc
       const form = inspectOfficialHtmlForm(page.html, page.url);
       if (!form) continue;
       const reason = form.manualReason || (form.method !== "POST" ? "Form does not use POST submission" : null);
-      return { officialWebsite: origin, companyName, contactUrl: page.url, formAction: form.action, method: form.method, fields: form.fields,
+      return { officialWebsite: origin, companyName, companySummary: cleanMarineText(homeText, 1400), contactUrl: page.url, formAction: form.action, method: form.method, fields: form.fields,
         submissionMode: reason ? "manual" : "direct", reason: reason || "Static same-origin HTTPS POST form inspected; your explicit confirmation is still required." };
     }
-    return { officialWebsite: origin, companyName, contactUrl: links[0] || null, formAction: null, method: null, fields: [],
+    return { officialWebsite: origin, companyName, companySummary: cleanMarineText(homeText, 1400), contactUrl: links[0] || null, formAction: null, method: null, fields: [],
       submissionMode: links.length ? "manual" : "no_form", reason: links.length ? "Official contact page found, but no compatible static HTML form was detected." : "No public contact or supplier form was found." };
   } catch { return null; }
 }
