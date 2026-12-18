@@ -170,8 +170,11 @@ async function inspectRenderedOfficialForm(pageUrl: string): Promise<{
       const supported = ["text","email","tel","url","number","search","date","datetime-local","month","time","textarea","select"];
       const unsupported = form.fields.some((field: any) => field?.required === true && !field?.name) || fields.some(field => !supported.includes(field.type) || field.disabled || field.readOnly);
       const multipart = /multipart\/form-data/i.test(String(form.enctype || ""));
+      const submitControls = Array.isArray(form.submitControls) ? form.submitControls : [];
+      const hasCompatibleSubmit = submitControls.some((control: any) => !control?.formAction || control.formAction === form.action);
       const manualReason = method !== "POST" ? "Form uses GET; personal information must not be placed in a URL."
         : multipart || unsupported ? "This form includes an unsupported upload, disabled, read-only, or interactive field."
+        : !hasCompatibleSubmit ? "No compatible submit control was detected on the live form."
         : null;
       const fieldText = fields.map(field => field.label + " " + field.name + " " + (field.id || "")).join(" ").toLowerCase();
       const relevant = ["email","message","contact","name","company","organisation","organization","phone","address","subject","inquiry","enquiry","supplier","procurement"].filter(term => fieldText.includes(term)).length;
