@@ -1,0 +1,30 @@
+name: Deploy Project Bezos browser worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "worker/project-bezos-browser/**"
+      - ".github/workflows/project-bezos-browser-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker/project-bezos-browser
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: "4be9c1300f7a9b11fa8a03276911a03f"
+          command: deploy
+          workingDirectory: worker/project-bezos-browser
