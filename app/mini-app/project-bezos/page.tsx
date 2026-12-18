@@ -230,7 +230,7 @@ export default function ProjectBezosPage() {
   const activeIds = scopeIds ?? [];
   const visibleCompanies = showAllProspects ? companies : companies.filter(company=>activeIds.includes(company.id));
   const visibleCompanyIds = new Set(visibleCompanies.map(company=>company.id));
-  const visibleContactForms = showAllProspects ? contactForms : contactForms.filter(form=>visibleCompanyIds.has(form.company_research_id));
+  const visibleContactForms = showAllProspects || scopeIds===null ? contactForms : contactForms.filter(form=>visibleCompanyIds.has(form.company_research_id));
   const hiddenCount = companies.length - visibleCompanies.length;
 
   return <main className="tg-shell">
