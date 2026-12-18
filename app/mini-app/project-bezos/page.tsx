@@ -198,6 +198,20 @@ export default function ProjectBezosPage() {
     finally {setBusy("");}
   }
 
+
+  async function deleteContactDraft(form:ContactForm) {
+    const confirmed = window.confirm("Delete this draft? Its submission history will be retained.");
+    if (!confirmed) return;
+    setBusy("delete:"+form.id);setError("");setNotice("");
+    try {
+      const response=await fetch("/api/telegram/marine-opportunities",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:form.id})});
+      const data=await response.json();if(!response.ok) throw new Error(data.error||"Could not delete draft.");
+      setEditedForms(old=>{const next={...old};delete next[form.id];return next;});
+      await load();setNotice("Draft deleted. Its submission audit history was retained.");
+    } catch(cause) {setError(cause instanceof Error?cause.message:"Could not delete draft.");}
+    finally {setBusy("");}
+  }
+
   async function requestTelegramApproval(form:ContactForm) {
     const values=editedForms[form.id]||form.proposed_values||{};
     setBusy("telegram:"+form.id);setError("");setNotice("");
@@ -346,6 +360,7 @@ export default function ProjectBezosPage() {
           {Object.entries(values).map(([key,value])=><label className="tg-field" key={key}>{statusLabel(key)}<textarea rows={key==="message"?7:2} value={value} onChange={e=>setEditedForms(old=>({...old,[form.id]:{...values,[key]:e.target.value}}))}/><button className="tg-small-action" type="button" onClick={()=>copyValue(value)}>Copy {statusLabel(key)}</button></label>)}
           <div className="tg-actions">
             <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>updateContactForm(form,"needs_review")}>Save edits</button>
+            <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>deleteContactDraft(form)}>{busy==="delete:"+form.id?"Deleting…":"Delete draft"}</button>
             {directEligible
               ? <button className="tg-small-action" type="button" disabled={!!busy||form.status==="submitted_by_user"} onClick={()=>requestTelegramApproval(form)}>{busy==="telegram:"+form.id?"Sending to Telegram…":"Send to Telegram for approval"}</button>
               : <button className="tg-small-action" type="button" disabled>Automatic submission not yet supported</button>}

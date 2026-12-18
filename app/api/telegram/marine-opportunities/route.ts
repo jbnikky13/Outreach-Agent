@@ -40,7 +40,7 @@ async function ensureContactDraft(supabase: any, workspaceId: string, userId: st
   const { data: existing } = await supabase.from("contact_form_tasks")
     .select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at")
     .eq("workspace_id", workspaceId).eq("company_research_id", company.id)
-    .eq("form_url", discovered.contactUrl).maybeSingle();
+    .eq("form_url", discovered.contactUrl).is("deleted_at", null).maybeSingle();
   return existing ?? null;
 }
 async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId: string, result: SearchResult, industry: string, discovered: Awaited<ReturnType<typeof discoverOfficialCompanyContact>>) {
@@ -67,7 +67,7 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
   }
   let contactForm = null;
   if (discovered.contactUrl && discovered.fields.length) {
-    const { data: existing } = await supabase.from("contact_form_tasks").select("id").eq("workspace_id", workspaceId).eq("company_research_id", company.id).eq("form_url", discovered.contactUrl).maybeSingle();
+    const { data: existing } = await supabase.from("contact_form_tasks").select("id").eq("workspace_id", workspaceId).eq("company_research_id", company.id).eq("form_url", discovered.contactUrl).is("deleted_at", null).maybeSingle();
     if (!existing?.id) {
       const { data: profile } = await supabase.from("company_profiles").select("company_name,contact_person,contact_email,contact_phone,operating_regions,description,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message").eq("workspace_id", workspaceId).maybeSingle();
       const facts = {
@@ -146,7 +146,7 @@ export async function GET(request: Request) {
       .eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(100),
     supabase.from("contact_form_tasks")
       .select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at")
-      .eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(100)
+      .eq("workspace_id", workspaceId).is("deleted_at", null).order("created_at", { ascending: false }).limit(100)
   ]);
   if (companies.error || contracts.error || contactForms.error) return NextResponse.json({ error: "Could not load the marine pipeline or contact-form drafts. Confirm the staging schema is ready." }, { status: 500 });
   return NextResponse.json({ companies: companies.data ?? [], contracts: contracts.data ?? [], contactForms: contactForms.data ?? [] }, { headers: { "Cache-Control": "no-store" } });
@@ -258,6 +258,42 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error("Project Bezos marine search failed", error);
     return NextResponse.json({ error: error instanceof Error ? error.message : "Marine search failed." }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  const access = await requireWorkspaceAccess(request, ["owner", "admin", "member"]);
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
+  const { supabase, workspaceId, user } = access.context;
+  try {
+    const body = await request.json();
+    const formId = clean(body?.id, 64);
+    if (!/^[0-9a-f-]{36}$/i.test(formId)) return NextResponse.json({ error: "A valid draft ID is required." }, { status: 400 });
+    const { data: task } = await supabase.from("contact_form_tasks")
+      .select("id,status").eq("id", formId).eq("workspace_id", workspaceId)
+      .is("deleted_at", null).maybeSingle();
+    if (!task) return NextResponse.json({ error: "This draft was not found or has already been deleted." }, { status: 404 });
+    const { data: activeSubmissions, error: submissionError } = await supabase.from("company_form_submissions")
+      .select("id,status").eq("workspace_id", workspaceId).eq("contact_form_task_id", formId)
+      .in("status", ["approved", "queued", "submitting"]);
+    if (submissionError) return NextResponse.json({ error: "Could not verify whether this draft has an active submission." }, { status: 500 });
+    if (activeSubmissions?.length) return NextResponse.json({ error: "This draft has an approved or active submission. Cancel or resolve that workflow before deleting the draft." }, { status: 409 });
+    await supabase.from("company_form_submissions").update({
+      status: "cancelled", last_error_code: "DRAFT_DELETED",
+      last_error_message: "The user deleted this draft before submission."
+    }).eq("workspace_id", workspaceId).eq("contact_form_task_id", formId).eq("status", "pending_approval");
+    const { data, error } = await supabase.from("contact_form_tasks")
+      .update({ deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq("id", formId).eq("workspace_id", workspaceId).is("deleted_at", null)
+      .select("id").maybeSingle();
+    if (error || !data) return NextResponse.json({ error: "Could not delete this draft." }, { status: 500 });
+    await supabase.from("audit_logs").insert({
+      workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.contact_form_draft_deleted",
+      entity_type: "contact_form_task", entity_id: formId, metadata: { soft_delete: true }
+    });
+    return NextResponse.json({ deleted: true, id: formId });
+  } catch {
+    return NextResponse.json({ error: "Could not delete this contact-form draft." }, { status: 500 });
   }
 }
 

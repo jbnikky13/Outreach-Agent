@@ -102,7 +102,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
       const tag = item[0], kind = item[1].toLowerCase();
       const type = (attr(tag, "type") || (kind === "input" ? "text" : kind)).toLowerCase();
       const name = attr(tag, "name");
-      if (!name || ["hidden","submit","button","reset"].includes(type)) continue;
+      if ((!name && !attr(tag, "id")) || ["hidden","submit","button","reset"].includes(type)) continue;
       const id = attr(tag, "id");
       const labelMatch = id ? [...block.matchAll(/<label\b[^>]*>[\s\S]*?<\/label>/gi)].find(label => {
         const openLabel = label[0].match(/^<label\b[^>]*>/i)?.[0] || "";
@@ -115,7 +115,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
     if (!fields.length) continue;
     const antiBotMarkup = /<(?:iframe|div|section)\b[^>]*(?:captcha|recaptcha|hcaptcha|turnstile|cf-challenge)|verify you are human|complete the captcha/i.test(block + html.slice(0, 50000));
     const supportedTypes = ["text","email","tel","url","number","search","date","datetime-local","month","time","textarea","select"];
-    const unsupported = fields.some(field => !supportedTypes.includes(field.type) || (field.required && (field.disabled || field.readOnly)));
+    const unsupported = fields.some(field => field.type === "file" || (field.required && (!supportedTypes.includes(field.type) || field.disabled || field.readOnly)));
     const multipart = /enctype=["']multipart\/form-data["']/i.test(open);
     const reason = method !== "POST" ? "Form uses GET; personal information must not be placed in a URL."
       : multipart || unsupported ? "This form includes an unsupported upload or interactive field."
@@ -125,7 +125,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
     const score = fields.length + relevant * 5 + (method === "POST" ? 4 : 0) + (antiBotMarkup ? 1 : 0);
     candidates.push({ action, method, fields: fields.slice(0, 40), manualReason: reason, score });
   }
-  candidates.sort((a, b) => b.score - a.score);
+  candidates.sort((a, b) => Number(!!a.manualReason) - Number(!!b.manualReason) || b.score - a.score);
   const selected = candidates[0];
   if (!selected) return null;
   return {
@@ -168,19 +168,19 @@ async function inspectRenderedOfficialForm(pageUrl: string): Promise<{
       }));
       const method = String(form.method || "GET").toUpperCase() === "POST" ? "POST" as const : "GET" as const;
       const supported = ["text","email","tel","url","number","search","date","datetime-local","month","time","textarea","select"];
-      const unsupported = form.fields.some((field: any) => field?.required === true && !field?.name) || fields.some(field => !supported.includes(field.type) || field.disabled || field.readOnly);
+      const unsupported = form.fields.some((field: any) => String(field?.type || "text").toLowerCase() === "file" || (field?.required === true && (!field?.name && !field?.id || field?.disabled === true || field?.readOnly === true || !supported.includes(String(field?.type || "text").toLowerCase())))) || fields.some(field => field.type === "file" || (field.required && (!supported.includes(field.type) || field.disabled || field.readOnly)));
       const multipart = /multipart\/form-data/i.test(String(form.enctype || ""));
       const submitControls = Array.isArray(form.submitControls) ? form.submitControls : [];
       const hasCompatibleSubmit = submitControls.some((control: any) => !control?.formAction || control.formAction === form.action);
       const manualReason = method !== "POST" ? "Form uses GET; personal information must not be placed in a URL."
         : multipart || unsupported ? "This form includes an unsupported upload, disabled, read-only, or interactive field."
-        : !hasCompatibleSubmit ? "No compatible submit control was detected on the live form."
+        : submitControls.length > 0 && !hasCompatibleSubmit ? "The form submit button overrides the approved form destination."
         : null;
       const fieldText = fields.map(field => field.label + " " + field.name + " " + (field.id || "")).join(" ").toLowerCase();
       const relevant = ["email","message","contact","name","company","organisation","organization","phone","address","subject","inquiry","enquiry","supplier","procurement"].filter(term => fieldText.includes(term)).length;
       return { action: String(form.action), method, fields, manualReason, score: fields.length + relevant * 5 + (method === "POST" ? 4 : 0) };
     });
-    candidates.sort((a: any, b: any) => b.score - a.score);
+    candidates.sort((a: any, b: any) => Number(!!a.manualReason) - Number(!!b.manualReason) || b.score - a.score);
     const best = candidates[0];
     return best ? { action: best.action, method: best.method, fields: best.fields, manualReason: best.manualReason } : null;
   } catch { return null; }

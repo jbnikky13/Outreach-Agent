@@ -270,8 +270,8 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
     if (selectedForm.method !== "POST") {
       return { status: "manual_required" as const, errorCode: "FORM_METHOD_UNSUPPORTED", message: "Only POST forms are eligible; GET forms are not submitted to avoid placing personal data in URLs." };
     }
-    if (!selectedForm.submitControls.length || !selectedForm.submitControls.some(control => !control.formAction || control.formAction === selectedForm.action)) {
-      return { status: "manual_required" as const, errorCode: "SUBMIT_CONTROL_UNSUPPORTED", message: "The inspected form has no compatible submit control for its approved action." };
+    if (selectedForm.submitControls.length > 0 && !selectedForm.submitControls.some(control => !control.formAction || control.formAction === selectedForm.action)) {
+      return { status: "manual_required" as const, errorCode: "SUBMIT_CONTROL_UNSUPPORTED", message: "The form submit button overrides the approved form destination." };
     }
 
     const hints = job.draftSnapshot.fieldHints.filter(field => (field.name || field.id) && field.name !== "__submission__");
@@ -356,8 +356,10 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
         const action = "formAction" in candidate ? candidate.formAction : "";
         return isSubmit && (!action || action === approvedAction);
       }) as HTMLButtonElement | HTMLInputElement | undefined;
-      if (!submitter) throw new Error("No submit control matches the approved form action");
-      form.requestSubmit(submitter);
+      // Some standards-compliant forms rely on Enter or a JavaScript submit listener and expose no submit button.
+      // requestSubmit() still runs native validation and submit listeners without bypassing the form lifecycle.
+      if (submitter) form.requestSubmit(submitter);
+      else form.requestSubmit();
     }, job.formActionUrl);
     const navResponse = await navPromise;
     await new Promise(resolve => setTimeout(resolve, 1200));
