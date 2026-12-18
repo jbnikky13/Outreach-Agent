@@ -24,13 +24,14 @@ export async function POST(request: Request) {
     const body = await request.json();
     const query = typeof body?.query === "string" ? body.query.trim().slice(0, 180) : "";
     const location = typeof body?.location === "string" ? body.location.trim().slice(0, 120) : "";
+    const pageToken = typeof body?.pageToken === "string" ? body.pageToken.trim().slice(0, 1000) : "";
     if (!query || !location) {
       return NextResponse.json({ error: "Enter a company type or name and a target location." }, { status: 400 });
     }
 
     const apiKey = process.env.GOOGLE_MAPS_API_KEY?.trim();
     if (!apiKey) {
-      return NextResponse.json({ error: "Google Maps is not configured for this Preview. Add GOOGLE_MAPS_API_KEY to the Vercel Preview environment and redeploy." }, { status: 503 });
+      return NextResponse.json({ error: "Google Maps is not configured for this deployment. Add GOOGLE_MAPS_API_KEY to the Vercel environment used by this deployment and redeploy." }, { status: 503 });
     }
 
     const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
@@ -38,12 +39,13 @@ export async function POST(request: Request) {
       headers: {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": apiKey,
-        "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.websiteUri,places.googleMapsUri,places.businessStatus,places.primaryTypeDisplayName,places.types"
+        "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.websiteUri,places.googleMapsUri,places.businessStatus,places.primaryTypeDisplayName,places.types,nextPageToken"
       },
       body: JSON.stringify({
         textQuery: query + " in " + location,
         pageSize: 10,
-        languageCode: "en"
+        languageCode: "en",
+        ...(pageToken ? { pageToken } : {})
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(15000)
@@ -60,7 +62,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Google Places search failed with HTTP " + status + "." }, { status: 502 });
     }
 
-    const payload = await response.json() as { places?: Place[] };
+    const payload = await response.json() as { places?: Place[]; nextPageToken?: string };
     const places = (payload.places || []).flatMap(place => {
       const name = place.displayName?.text?.trim();
       const address = place.formattedAddress?.trim();
@@ -92,6 +94,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       places,
       count: places.length,
+      nextPageToken: payload.nextPageToken || null,
       note: "Google Maps results are discovery candidates, not verified company leads. Confirm the official website and registry evidence before saving a company."
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

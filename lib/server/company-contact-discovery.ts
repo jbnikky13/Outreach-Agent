@@ -6,6 +6,7 @@ export type DiscoveredField = { name: string; label: string; type: string; requi
 export type DiscoveredContact = {
   officialWebsite: string;
   companyName: string;
+  companySummary: string;
   contactUrl: string | null;
   formAction: string | null;
   method: "GET" | "POST" | null;
@@ -114,7 +115,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
   }
   return null;
 }
-export async function discoverOfficialCompanyContact(candidateUrl: string, searchTitle: string, industry: "manufacturing" | "marine" = "manufacturing"): Promise<DiscoveredContact | null> {
+export async function discoverOfficialCompanyContact(candidateUrl: string, searchTitle: string, industry: "manufacturing" | "marine" = "manufacturing", expectedCompanyName = ""): Promise<DiscoveredContact | null> {
   const candidate = marinePublicHttpsUrl(candidateUrl);
   if (!candidate || DIRECTORY_HOST.test(marineDomainOf(candidate)) || ARTICLE_TITLE.test(searchTitle)) return null;
   try {
@@ -127,18 +128,21 @@ export async function discoverOfficialCompanyContact(candidateUrl: string, searc
     const hostLabel = new URL(origin).hostname.replace(/^www\./i, "").split(".")[0].replace(/[-_]/g, "").toLowerCase();
     const nameTokens = companyName.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3 && !["company","group","limited","ltd","incorporated","corporation","industries"].includes(word));
     const domainNameMatch = nameTokens.some(token => hostLabel.includes(token));
-    const organizationSchema = /"@type"\s*:\s*["'](Organization|Corporation|LocalBusiness|Manufacturer)["']/i.test(home.html);
-    if (!domainNameMatch && !organizationSchema) return null;
+    const expectedTokens = cleanMarineText(expectedCompanyName, 180).toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 2 && !["company","group","limited","ltd","incorporated","corporation","industries"].includes(word));
+    const matchedExpectedTokens = expectedTokens.filter(token => nameTokens.includes(token));
+    const expectedNameMatch = expectedTokens.length > 0 && matchedExpectedTokens.length >= Math.max(1, Math.ceil(expectedTokens.length / 2));
+    const organizationSchema = /"@type".{0,12}(Organization|Corporation|LocalBusiness|Manufacturer)/i.test(home.html);
+    if (!domainNameMatch && !organizationSchema && !expectedNameMatch) return null;
     const links = discoverLinks(home.html, home.url, origin);
     const pages = [home, ...(await Promise.all(links.slice(0, 5).map(url => safeFetch(url).catch(() => null)))).filter((item): item is NonNullable<typeof item> => !!item)];
     for (const page of pages) {
       const form = inspectOfficialHtmlForm(page.html, page.url);
       if (!form) continue;
       const reason = form.manualReason || (form.method !== "POST" ? "Form does not use POST submission" : null);
-      return { officialWebsite: origin, companyName, contactUrl: page.url, formAction: form.action, method: form.method, fields: form.fields,
+      return { officialWebsite: origin, companyName, companySummary: cleanMarineText(homeText, 1400), contactUrl: page.url, formAction: form.action, method: form.method, fields: form.fields,
         submissionMode: reason ? "manual" : "direct", reason: reason || "Static same-origin HTTPS POST form inspected; your explicit confirmation is still required." };
     }
-    return { officialWebsite: origin, companyName, contactUrl: links[0] || null, formAction: null, method: null, fields: [],
+    return { officialWebsite: origin, companyName, companySummary: cleanMarineText(homeText, 1400), contactUrl: links[0] || null, formAction: null, method: null, fields: [],
       submissionMode: links.length ? "manual" : "no_form", reason: links.length ? "Official contact page found, but no compatible static HTML form was detected." : "No public contact or supplier form was found." };
   } catch { return null; }
 }
