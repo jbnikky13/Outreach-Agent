@@ -126,6 +126,23 @@ export default function ProjectBezosPage() {
     finally {setBusy("");}
   }
 
+  async function removeProspect(company:Company) {
+    const confirmed = window.confirm("Remove "+company.company_name+" from your saved prospects? Its contact drafts and submission history will be retained.");
+    if (!confirmed) return;
+    setBusy("remove-prospect:"+company.id);setError("");setNotice("");
+    try {
+      const response=await fetch("/api/telegram/marine-opportunities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"remove_company",id:company.id})});
+      const data=await response.json();
+      if(!response.ok) throw new Error(data.error||"Could not remove this prospect.");
+      // Update the open Mini App immediately; do not reload or restart the Telegram bot.
+      setCompanies(old=>old.filter(item=>item.id!==company.id));
+      setScopeIds(old=>old===null?null:old.filter(id=>id!==company.id));
+      if(selectedCompanyId===company.id) setSelectedCompanyId("");
+      setNotice("Prospect removed. Its contact drafts and submission history were retained.");
+    } catch(cause) {setError(cause instanceof Error?cause.message:"Could not remove prospect.");}
+    finally {setBusy("");}
+  }
+
   async function saveCompany(result:SearchResult) {
     const name=(companyNames[result.url] || "").trim();
     if(!name) {setError("Confirm the actual company name from its official website before saving this prospect.");return;}
@@ -340,7 +357,10 @@ export default function ProjectBezosPage() {
         {company.website&&<a href={company.website} target="_blank" rel="noreferrer">Company website</a>}
         {(company.source_urls||[]).map(url=><a key={url} href={url} target="_blank" rel="noreferrer">Research source</a>)}
         <label className="tg-field">Official contact / procurement form URL<input type="url" value={formUrls[company.id]??company.contact_page_url??""} onChange={e=>setFormUrls(old=>({...old,[company.id]:e.target.value}))} placeholder="Open the official site and paste its contact form URL"/></label>
-        <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>prepareContactForm(company)}>{busy==="form:"+company.id?"Preparing…":"Prepare this company's contact form"}</button>
+        <div className="tg-actions">
+          <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>prepareContactForm(company)}>{busy==="form:"+company.id?"Preparing…":"Prepare this company's contact form"}</button>
+          <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>removeProspect(company)}>{busy==="remove-prospect:"+company.id?"Removing…":"Remove prospect"}</button>
+        </div>
       </article>)}
       {!visibleCompanies.length&&<p className="tg-empty">{scopeIds===null?"Run a search or verify a Google Maps place to see prospects here.":companies.length?"No verified companies from your latest search. Try another search or verify a Google Maps place.":"No company prospects saved yet."}</p>}
     </section>
