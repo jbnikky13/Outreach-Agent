@@ -440,6 +440,18 @@ export async function POST(request: Request) {
     }
 
     if (text === "/submissions" || text === "/submissions@OutreachAgentz_bot") {
+      // Opportunistically reconcile interrupted browser jobs when the user checks their history.
+      const recoverySecret = process.env.CRON_SECRET?.trim();
+      if (recoverySecret) {
+        try {
+          await fetch(new URL("/api/project-bezos/recover-submissions", appBaseUrl(request)), {
+            headers: { authorization: "Bearer " + recoverySecret },
+            signal: AbortSignal.timeout(15_000)
+          });
+        } catch (recoveryError) {
+          console.error("Project Bezos on-demand submission recovery could not run", recoveryError);
+        }
+      }
       const { data: submissions, error: submissionsError } = await supabase
         .from("company_form_submissions")
         .select("id,status,form_url,created_at,submitted_at,company_research(company_name)")
