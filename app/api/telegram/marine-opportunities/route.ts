@@ -209,7 +209,7 @@ export async function POST(request: Request) {
         const parsedMapsUrl = new URL(mapsUrl);
         const host = parsedMapsUrl.hostname.toLowerCase();
         validMapsUrl = parsedMapsUrl.protocol === "https:"
-          && (host.startsWith("maps.google.") || ((host === "google.com" || host.startsWith("www.google.")) && parsedMapsUrl.pathname.startsWith("/maps")));
+          && (host === "maps.google.com" || ((host === "google.com" || host === "www.google.com") && parsedMapsUrl.pathname.startsWith("/maps")));
       } catch { validMapsUrl = false; }
       if (!companyName || !address || !mapsUrl || !validMapsUrl) {
         return NextResponse.json({ error: "The Google Maps candidate is incomplete or its Maps URL is invalid." }, { status: 400 });
