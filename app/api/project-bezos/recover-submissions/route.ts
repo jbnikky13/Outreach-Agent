@@ -60,8 +60,14 @@ export async function GET(request: Request) {
         errorCode: "WORKER_RESTART_OUTCOME_UNKNOWN",
         message: "The browser worker stopped after claiming this submission and no durable result was recorded. Check the company website before taking any further action."
       };
+    } else if (workerState?.state === "not_found" || workerState === null) {
+      outcome = {
+        status: "manual_required" as const,
+        errorCode: "WORKER_JOB_NOT_CLAIMED",
+        message: "The browser worker has no durable claim for this queued job. No automatic retry will occur; review the form and approve a fresh attempt only if it is safe."
+      };
     } else {
-      recovered.push({ submissionId: submission.id, result: "not_claimed_or_not_ready" });
+      recovered.push({ submissionId: submission.id, result: "not_ready" });
       continue;
     }
 
