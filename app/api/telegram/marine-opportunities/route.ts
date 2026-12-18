@@ -59,6 +59,9 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
     if (inserted.error || !inserted.data) return null;
     company = inserted.data;
   } else if (discovered.contactUrl) {
+    await supabase.from("company_research").update({ deleted_at: null, updated_at: new Date().toISOString() })
+      .eq("id", company.id).eq("workspace_id", workspaceId);
+
     await supabase.from("company_research").update({
       contact_page_url: discovered.contactUrl,
       contact_channels: { official_verified: true, official_contact_page: discovered.contactUrl, form_action: discovered.formAction, submission_mode: discovered.submissionMode, submission_reason: discovered.reason },
@@ -149,7 +152,7 @@ export async function GET(request: Request) {
   const [companies, contracts, contactForms] = await Promise.all([
     supabase.from("company_research")
       .select("id,company_name,website,industry,headquarters,description,contact_email,contact_page_url,source_urls,research_status,research_query,contact_channels,created_at")
-      .eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(100),
+      .eq("workspace_id", workspaceId).is("deleted_at", null).order("created_at", { ascending: false }).limit(100),
     supabase.from("marine_contract_opportunities")
       .select("id,company_name,title,service_category,contract_type,location,summary,source_url,source_domain,published_at,deadline_at,status,qualification_notes,evidence,created_at")
       .eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(100),
@@ -168,6 +171,35 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const action = clean(body?.action, 40);
+    if (action === "remove_company") {
+      const companyId = clean(body?.id, 64);
+      if (!/^[0-9a-f-]{36}$/i.test(companyId)) return NextResponse.json({ error: "A valid prospect ID is required." }, { status: 400 });
+      const { data: company } = await supabase.from("company_research")
+        .select("id,company_name").eq("id", companyId).eq("workspace_id", workspaceId)
+        .is("deleted_at", null).maybeSingle();
+      if (!company) return NextResponse.json({ error: "This prospect was not found or has already been removed." }, { status: 404 });
+      const { data: tasks, error: taskError } = await supabase.from("contact_form_tasks")
+        .select("id").eq("workspace_id", workspaceId).eq("company_research_id", companyId);
+      if (taskError) return NextResponse.json({ error: "Could not check this prospect's submission history." }, { status: 500 });
+      const taskIds = (tasks || []).map((task: {id:string}) => task.id);
+      if (taskIds.length) {
+        const { data: active, error: activeError } = await supabase.from("company_form_submissions")
+          .select("id").eq("workspace_id", workspaceId).in("contact_form_task_id", taskIds)
+          .in("status", ["approved","queued","submitting"]);
+        if (activeError) return NextResponse.json({ error: "Could not verify whether this prospect has an active submission." }, { status: 500 });
+        if (active?.length) return NextResponse.json({ error: "This prospect has an approved or active submission. Cancel or resolve it before removing the prospect." }, { status: 409 });
+      }
+      const { data, error } = await supabase.from("company_research")
+        .update({ deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq("id", companyId).eq("workspace_id", workspaceId).is("deleted_at", null)
+        .select("id").maybeSingle();
+      if (error || !data) return NextResponse.json({ error: "Could not remove this prospect." }, { status: 500 });
+      await supabase.from("audit_logs").insert({
+        workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.company_prospect_removed",
+        entity_type: "company_research", entity_id: companyId, metadata: { soft_delete: true }
+      });
+      return NextResponse.json({ removed: true, id: companyId });
+    }
     if (action === "search") {
       const mode = body?.mode === "contracts" ? "contracts" : "companies";
       const service = clean(body?.service, 180) || "All manufacturing sectors";
