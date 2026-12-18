@@ -66,9 +66,9 @@ async function inspectRenderedContactPage(env: Env, targetUrl: string) {
         }
       })();
     });
-    const response = await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 12000 });
-    await page.waitForSelector("form", { timeout: 5000 }).catch(() => undefined);
-    await new Promise(resolve => setTimeout(resolve, 300));
+    const response = await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 9000 });
+    await page.waitForSelector("form", { timeout: 2500 }).catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, 200));
     const inspection = await page.evaluate(() => {
       const forms = [...document.forms].map((form, index) => {
         const controls = Array.from(form.elements) as Array<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>;
