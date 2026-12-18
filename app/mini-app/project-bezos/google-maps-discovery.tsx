@@ -37,8 +37,15 @@ export default function GoogleMapsDiscoveryPanel({ onUseCandidate }: { onUseCand
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Google Maps search failed.");
       setPlaces(old => {
-        const combined = pageToken ? [...old, ...(data.places || [])] : (data.places || []);
-        return [...new Map(combined.map((place: Place) => [place.id || place.mapsUrl, place] as const)).values()].slice(0, 30);
+        const incoming: Place[] = Array.isArray(data.places) ? data.places as Place[] : [];
+        const combined: Place[] = pageToken ? [...old, ...incoming] : incoming;
+        const seen = new Set<string>();
+        return combined.filter(place => {
+          const key = place.id || place.mapsUrl;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }).slice(0, 30);
       });
       setNextPageToken(data.nextPageToken || "");
       setNote(data.note || "Results are discovery candidates; verify official details before saving.");
