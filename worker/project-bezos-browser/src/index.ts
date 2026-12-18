@@ -248,7 +248,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
         const submitControls = controls.filter(el =>
           (el instanceof HTMLButtonElement && (el.type || "submit") === "submit") ||
           (el instanceof HTMLInputElement && ["submit","image"].includes(el.type.toLowerCase()))
-        ).map(el => ({name: el.name || "", value: "value" in el ? String(el.value || "").slice(0,120) : "", text: (el.textContent || "").trim().slice(0,120)}));
+        ).map(el => ({name: el.name || "", value: "value" in el ? String(el.value || "").slice(0,120) : "", text: (el.textContent || "").trim().slice(0,120), formAction: "formAction" in el ? el.formAction : ""}));
         return { index, action: form.action || location.href, method: (form.method || "get").toUpperCase(),
           fields, submitControls, matchesApprovedAction: (form.action || location.href) === approvedAction };
       });
