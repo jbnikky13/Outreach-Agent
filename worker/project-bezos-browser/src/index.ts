@@ -477,7 +477,8 @@ export default {
     const signature = request.headers.get("x-pb-signature") || "";
     if (!env.APP_HMAC_SECRET || !await verifySignature(env.APP_HMAC_SECRET, timestamp, raw, signature)) return json({ error: "Unauthorized" }, 401);
     let job: ApprovedJob | { submissionId: string } | { url: string };
-    try { job = JSON.parse(raw) as ApprovedJob | { submissionId: string }; } catch { return json({ error: "Invalid job" }, 400); }
+    try { job = JSON.parse(raw) as ApprovedJob | { submissionId: string } | { url: string }; } catch { return json({ error: "Invalid job" }, 400); }
+    if (!job || typeof job !== "object") return json({ error: "Invalid job" }, 400);
     if (url.pathname === "/jobs/inspect") {
       const inspectionRequest = job as { url?: string };
       if (!inspectionRequest.url || !isPublicHttpsUrl(inspectionRequest.url)) return json({ error: "A public HTTPS page URL is required." }, 400);
