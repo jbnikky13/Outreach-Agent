@@ -318,6 +318,17 @@ export async function PATCH(request: Request) {
         submissionHint.method === "POST" && !!formActionUrl &&
         new URL(formActionUrl).origin === new URL(task.form_url).origin &&
         hints.some((item: any) => (item?.name || item?.id) && item.name !== "__submission__" && item?.type);
+      const missingRequired = hints.filter((item: any) => item?.field !== "__submission__" && item?.required === true)
+        .filter((item: any) => {
+          const key = item?.valueKey || item?.name || item?.id;
+          const value = key ? proposedValues[key] : "";
+          return typeof value !== "string" || !value.trim() || /^\\[REVIEW/i.test(value);
+        });
+      if (direct && missingRequired.length) {
+        return NextResponse.json({
+          error: "Complete the required contact-form fields before requesting approval: " + missingRequired.map((item: any) => item.field || item.name || item.id).slice(0, 6).join(", ")
+        }, { status: 422 });
+      }
       const snapshot = {
         companyName: clean(company?.company_name,240) || "Company",
         formUrl: task.form_url,
