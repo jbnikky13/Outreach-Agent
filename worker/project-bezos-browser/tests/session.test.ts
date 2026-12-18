@@ -33,10 +33,12 @@ test("Durable Object preserves a paused browser session and exposes waiting_huma
 
   const session = await lock.fetch(new Request("https://lock/session?submissionId=" + submissionId));
   assert.equal(session.status, 200);
-  assert.deepEqual(await session.json(), {
-    sessionId: "browser-session-1", phase: "before_submit", workspaceId, draftSha256,
-    updatedAt: (await session.clone().json() as { updatedAt: number }).updatedAt
-  });
+  const sessionBody = await session.json() as { sessionId: string; phase: string; workspaceId: string; draftSha256: string; updatedAt: number };
+  assert.equal(sessionBody.sessionId, "browser-session-1");
+  assert.equal(sessionBody.phase, "before_submit");
+  assert.equal(sessionBody.workspaceId, workspaceId);
+  assert.equal(sessionBody.draftSha256, draftSha256);
+  assert.ok(sessionBody.updatedAt > 0);
 
   const recovery = await lock.fetch(new Request("https://lock/result?submissionId=" + submissionId));
   assert.equal(recovery.status, 200);
