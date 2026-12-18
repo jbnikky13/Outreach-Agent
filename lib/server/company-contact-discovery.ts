@@ -118,7 +118,6 @@ function discoverLinks(html: string, pageUrl: string, origin: string): string[] 
 }
 function isNonContactForm(context: string, fields: Array<{ name?: string; id?: string; label?: string; placeholder?: string }> = []): boolean {
   const fieldSignal = fields.map(field => [field.name, field.id, field.label, field.placeholder].filter(Boolean).join(" ")).join(" ");
-  const signal = (context + " " + fieldSignal).toLowerCase();
   // Shopify newsletter forms commonly expose updates[] / contact[tags] instead of a newsletter form ID.
   const contextSignal = context.toLowerCase();
   const fieldOnlySignal = fieldSignal.toLowerCase();
