@@ -71,7 +71,7 @@ export function detectManualBarrier(input: {
   if (/multi.?factor|one.?time password|verification code|sign in to continue/.test(signal)) {
     return "Authentication or verification is required";
   }
-  if (input.fields.some(field => ["file", "checkbox", "radio", "password", "hidden", "image"].includes((field.type || "").toLowerCase()))) {
+  if (input.fields.some(field => ["file", "checkbox", "radio", "password", "image"].includes((field.type || "").toLowerCase()))) {
     return "The form contains a field type that requires manual review";
   }
   if (/multipart\/form-data/.test(input.html || "")) return "File upload or multipart form is not supported";
