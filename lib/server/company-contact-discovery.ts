@@ -115,7 +115,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
     if (!fields.length) continue;
     const antiBotMarkup = /<(?:iframe|div|section)\b[^>]*(?:captcha|recaptcha|hcaptcha|turnstile|cf-challenge)|verify you are human|complete the captcha/i.test(block + html.slice(0, 50000));
     const supportedTypes = ["text","email","tel","url","number","search","date","datetime-local","month","time","textarea","select"];
-    const unsupported = fields.some(field => !supportedTypes.includes(field.type));
+    const unsupported = fields.some(field => !supportedTypes.includes(field.type) || (field.required && (field.disabled || field.readOnly)));
     const multipart = /enctype=["']multipart\/form-data["']/i.test(open);
     const reason = method !== "POST" ? "Form uses GET; personal information must not be placed in a URL."
       : multipart || unsupported ? "This form includes an unsupported upload or interactive field."
