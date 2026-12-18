@@ -9,6 +9,9 @@ export function checkpointForWorkerOutcome(outcome: WorkerOutcome): {
   if (outcome.status === "submitted" && outcome.evidence && Object.keys(outcome.evidence).length) {
     return { stage: "completed", status: "completed", pendingReason: null };
   }
+  if (outcome.status === "submitted") {
+    return { stage: "submission_confirmation", status: "waiting_for_human", pendingReason: "The browser reported a submission but supplied no verifiable confirmation evidence. Check the company website before marking it complete." };
+  }
   if (outcome.status === "manual_required") {
     return { stage: "awaiting_human_intervention", status: "waiting_for_human", pendingReason: outcome.message || outcome.errorCode || "The website requires a manual step." };
   }
