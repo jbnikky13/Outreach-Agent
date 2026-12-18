@@ -228,7 +228,9 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
       const result = classifySubmissionResult({ httpStatus, finalUrl: page.url(), title, bodyText });
       return result.status === "submitted" ? result : { status: "attempted" as const, errorCode: "POST_SUBMIT_CHALLENGE_UNCONFIRMED", message: "Human verification was completed after the submit action, but the company site did not confirm receipt. Do not submit again automatically." };
     }
-    const formInfo = await page.evaluate((approvedAction) => {
+    const formInfo = await page.evaluate((input: { approvedAction: string; approvedFieldNames: string[] }) => {
+      const approvedAction = input.approvedAction;
+      const approvedFieldNames = new Set(input.approvedFieldNames);
       const forms = [...document.forms].map((form, index) => {
         const controls = Array.from(form.elements) as Array<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>;
         const fields = controls
@@ -249,12 +251,13 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
           (el instanceof HTMLButtonElement && (el.type || "submit") === "submit") ||
           (el instanceof HTMLInputElement && ["submit","image"].includes(el.type.toLowerCase()))
         ).map(el => ({name: el.name || "", value: "value" in el ? String(el.value || "").slice(0,120) : "", text: (el.textContent || "").trim().slice(0,120), formAction: "formAction" in el ? el.formAction : ""}));
+        const matchedFields = fields.filter(field => approvedFieldNames.has(field.name) || approvedFieldNames.has(field.id)).length;
         return { index, action: form.action || location.href, method: (form.method || "get").toUpperCase(),
-          fields, submitControls, matchesApprovedAction: (form.action || location.href) === approvedAction };
+          fields, submitControls, matchedFields, matchesApprovedAction: (form.action || location.href) === approvedAction };
       });
-      const selected = forms.find(form => form.matchesApprovedAction);
+      const selected = forms.filter(form => form.matchesApprovedAction).sort((a, b) => b.matchedFields - a.matchedFields)[0];
       return { count: forms.length, selected: selected || null, forms: forms.map(({index,action,method,fields,submitControls,matchesApprovedAction}) => ({index,action,method,fieldCount:fields.length,submitControls,matchesApprovedAction})) };
-    }, job.formActionUrl);
+    }, { approvedAction: job.formActionUrl, approvedFieldNames: job.draftSnapshot.fieldHints.flatMap(field => [field.name || "", field.id || ""]).filter(Boolean) });
     const selectedForm = formInfo.selected;
     const inspectedFields = selectedForm?.fields ?? [];
     const barrier = detectManualBarrier({ url: page.url(), title, bodyText, html: initialHtml, fields: inspectedFields });
