@@ -67,7 +67,7 @@ async function inspectRenderedContactPage(env: Env, targetUrl: string) {
       })();
     });
     const response = await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 25000 });
-    await page.waitForTimeout(1200);
+    await new Promise(resolve => setTimeout(resolve, 1200));
     const inspection = await page.evaluate(() => {
       const forms = [...document.forms].map((form, index) => {
         const controls = Array.from(form.elements) as Array<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>;
