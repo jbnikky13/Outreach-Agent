@@ -2,6 +2,10 @@ export type SubmissionStatus = "submitted" | "attempted" | "failed" | "manual_re
 
 export type FieldHint = {
   name?: string;
+  id?: string;
+  label?: string;
+  placeholder?: string;
+  autocomplete?: string;
   type?: string;
   required?: boolean;
   valueKey?: string;
