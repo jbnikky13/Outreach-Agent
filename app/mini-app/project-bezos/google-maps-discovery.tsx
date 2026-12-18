@@ -55,7 +55,7 @@ export default function GoogleMapsDiscoveryPanel({ onUseCandidate }: { onUseCand
     <div className="tg-form">
       <label>Company type or name<input value={query} onChange={event => { setQuery(event.target.value); setNextPageToken(""); }} placeholder="e.g. marine logistics companies" /></label>
       <label>Target location<input value={location} onChange={event => { setLocation(event.target.value); setNextPageToken(""); }} placeholder="e.g. Port Harcourt, Nigeria" /></label>
-      <button className="tg-primary" type="button" disabled={busy || !query.trim() || !location.trim()} onClick={search}>{busy ? "Searching Google Maps…" : "Search Google Maps"}</button>
+      <button className="tg-primary" type="button" disabled={busy || !query.trim() || !location.trim()} onClick={() => search()}>{busy ? "Searching Google Maps…" : "Search Google Maps"}</button>
     </div>
     {error && <div className="tg-message tg-message-error" role="alert">{error}</div>}
     {note && <p className="tg-note">{note}</p>}
