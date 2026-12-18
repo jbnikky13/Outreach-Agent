@@ -26,6 +26,105 @@ async function verifySignature(secret: string, timestamp: string, body: string, 
   return expected.length === signature.length && [...expected].reduce((acc, char, i) => acc | (char.charCodeAt(0) ^ signature[i].charCodeAt(0)), 0) === 0;
 }
 
+async function inspectRenderedContactPage(env: Env, targetUrl: string) {
+  const browser = await puppeteer.launch(env.BROWSER);
+  try {
+    const page = await browser.newPage();
+    const origin = new URL(targetUrl).origin;
+    const cdnHosts = ["cdnjs.cloudflare.com","cdn.jsdelivr.net","unpkg.com","ajax.googleapis.com","code.jquery.com"];
+    const hostCache = new Map<string, Promise<boolean>>();
+    await page.setRequestInterception(true);
+    page.on("request", request => {
+      void (async () => {
+        try {
+          const url = new URL(request.url());
+          if (["data:","about:"].includes(url.protocol) || url.origin === origin) {
+            await request.continue();
+            return;
+          }
+          const host = url.hostname.toLowerCase();
+          if (!isPublicHttpsUrl(url.toString())) {
+            await request.abort("blockedbyclient");
+            return;
+          }
+          let check = hostCache.get(host);
+          if (!check) {
+            check = hasPublicDns(host);
+            hostCache.set(host, check);
+          }
+          if (!await check) {
+            await request.abort("blockedbyclient");
+            return;
+          }
+          const isStatic = request.method().toUpperCase() === "GET" && (
+            ["image","stylesheet","font","media"].includes(request.resourceType()) ||
+            (request.resourceType() === "script" && cdnHosts.includes(host))
+          );
+          await (isStatic ? request.continue() : request.abort("blockedbyclient"));
+        } catch {
+          try { await request.abort("blockedbyclient"); } catch { /* request already settled */ }
+        }
+      })();
+    });
+    const response = await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 25000 });
+    await page.waitForTimeout(1200);
+    const inspection = await page.evaluate(() => {
+      const forms = [...document.forms].map((form, index) => {
+        const controls = Array.from(form.elements) as Array<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>;
+        const fields = controls
+          .filter((element): element is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
+            element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)
+          .filter(element => !["hidden","submit","button","reset","image"].includes((element instanceof HTMLInputElement ? element.type : "").toLowerCase()))
+          .map(element => {
+            const label = element.labels?.[0]?.innerText || element.closest("label")?.textContent || "";
+            return {
+              name: element.name || "", id: element.id || "",
+              type: element instanceof HTMLTextAreaElement ? "textarea" : element instanceof HTMLSelectElement ? "select" : (element.type || "text").toLowerCase(),
+              required: element.required, disabled: element.disabled,
+              readOnly: "readOnly" in element ? element.readOnly : false,
+              label: label.trim().slice(0,160),
+              placeholder: "placeholder" in element ? (element.placeholder || "").slice(0,160) : "",
+              autocomplete: "autocomplete" in element ? element.autocomplete : "",
+              options: element instanceof HTMLSelectElement ? [...element.options].map(option => ({ value: option.value, label: (option.textContent || "").trim().slice(0,120) })).slice(0,80) : []
+            };
+          });
+        const submitControls = controls.filter(element =>
+          (element instanceof HTMLButtonElement && (element.type || "submit") === "submit") ||
+          (element instanceof HTMLInputElement && ["submit","image"].includes(element.type.toLowerCase()))
+        ).map(element => ({
+          name: element.name || "",
+          value: "value" in element ? String(element.value || "").slice(0,120) : "",
+          text: (element.textContent || "").trim().slice(0,120),
+          formAction: "formAction" in element ? element.formAction : ""
+        }));
+        return {
+          index, id: form.id || "", name: form.getAttribute("name") || "",
+          action: form.action || location.href, method: (form.method || "get").toUpperCase(),
+          enctype: form.enctype || "", fields, submitControls,
+          context: (form.id + " " + form.getAttribute("name") + " " + form.className + " " + form.getAttribute("aria-label")).slice(0,300)
+        };
+      });
+      const bodyText = (document.body?.innerText || "").slice(0,12000);
+      const captchaExpected = /captcha|recaptcha|hcaptcha|turnstile|verify you are human|security challenge/i.test(bodyText) ||
+        [...document.querySelectorAll("iframe")].some(frame => /captcha|recaptcha|hcaptcha|turnstile|challenges\.cloudflare\.com/i.test(frame.src));
+      return { title: document.title, bodyText, captchaExpected, forms };
+    });
+    return {
+      status: "inspected",
+      pageUrl: page.url(),
+      httpStatus: response?.status() ?? null,
+      title: inspection.title,
+      bodyText: inspection.bodyText,
+      captchaExpected: inspection.captchaExpected,
+      forms: inspection.forms
+    };
+  } catch (error) {
+    return { status: "inspection_failed", errorCode: "BROWSER_INSPECTION_FAILED", message: error instanceof Error ? error.message.slice(0,200) : "The live form could not be inspected." };
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+}
+
 async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSessionId?: string, resumePhase: "before_submit" | "after_submit" = "before_submit") {
   const browser = existingSessionId
     ? await puppeteer.connect(env.BROWSER, existingSessionId)
