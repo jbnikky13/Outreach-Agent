@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { clampDailyLimit, evaluateAutoDispatch } from "../../../../lib/server/standing-approval";
 import { buildSignedWorkerRequest, interpretWorkerOutcome } from "../../../../lib/server/submission-dispatch";
+import { checkpointForWorkerOutcome, saveWorkflowCheckpoint } from "../../../../lib/server/project-bezos-workflow";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -109,6 +110,30 @@ export async function GET(request: Request) {
           error_code: storedStatus === "submitted" ? null : (outcome.errorCode || "WORKER_UNCONFIRMED"),
           error_message: storedStatus === "submitted" ? null : (outcome.message || "No verified confirmation was returned.")
         }).eq("submission_id", submission.id).eq("attempt_no", attemptNo).eq("workspace_id", standing.workspace_id);
+      }
+      if (captchaPending) {
+        const checkpoint = checkpointForWorkerOutcome(outcome);
+        await saveWorkflowCheckpoint(supabase, {
+          workspaceId: standing.workspace_id, submissionId: submission.id,
+          companyResearchId: submission.company_research_id,
+          idempotencyKey: "form-submission:" + submission.id, createdBy: standing.enabled_by,
+          stage: checkpoint.stage, status: checkpoint.status, pendingReason: checkpoint.pendingReason,
+          checkpoint: { draftSha256: submission.draft_sha256, attempt: attemptNo, workerJobId, submissionStatus: "queued", channel: "standing_approval" }
+        });
+        const { data: telegramAccount } = await supabase.from("telegram_accounts")
+          .select("telegram_chat_id").eq("workspace_id", standing.workspace_id)
+          .eq("user_id", standing.enabled_by).maybeSingle();
+        const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+        if (telegramAccount?.telegram_chat_id && botToken && outcome.liveViewUrl) {
+          await fetch("https://api.telegram.org/bot" + botToken + "/sendMessage", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              chat_id: telegramAccount.telegram_chat_id,
+              text: "PROJECT BEZOS · CAPTCHA REQUIRED\\nComplete the challenge in this secure Live View, then send /resume " + submission.id + ". The same approved submission will continue.\\n" + outcome.liveViewUrl,
+              disable_web_page_preview: true
+            })
+          }).catch(error => console.error("Project Bezos CAPTCHA notification failed", error));
+        }
       }
       await supabase.from("audit_logs").insert({
         workspace_id: standing.workspace_id, actor_id: standing.enabled_by, event_type: DISPATCHED_EVENT,
