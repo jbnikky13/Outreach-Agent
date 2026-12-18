@@ -375,7 +375,7 @@ export async function PATCH(request: Request) {
       if (!token) return NextResponse.json({ error: "Telegram bot delivery is not configured." }, { status: 503 });
       const valuesText = Object.entries(proposedValues).map(([key,value]) => key + ": " + (value || "(blank)")).join("\n");
       const chunks: string[] = [];
-      let remaining = "PROJECT BEZOS · " + (direct ? "READY FOR APPROVAL" : "MANUAL SUBMISSION REQUIRED") +
+      let remaining = "PROJECT BEZOS · " + (direct ? "READY FOR APPROVAL" : "AUTOMATION NOT SUPPORTED") +
         "\nCompany: " + snapshot.companyName + "\nOfficial form: " + task.form_url +
         "\n\nAPPROVED DRAFT CONTENT\n" + valuesText;
       while (remaining.length > 3200) { chunks.push(remaining.slice(0,3200)); remaining = remaining.slice(3200); }
@@ -383,7 +383,7 @@ export async function PATCH(request: Request) {
       for (let index=0; index<chunks.length; index++) {
         const final = index === chunks.length-1;
         const message = (chunks.length > 1 ? "DRAFT DETAILS " + (index+1) + "/" + chunks.length + "\n" : "") + chunks[index] +
-          (final ? (direct ? "\n\nApprove & Submit authorizes this exact draft to this exact form. Editing it invalidates approval. A CAPTCHA or unsupported form stops for manual handling." : "\n\nNo automatic submission is available for this form. Use the official form manually; this record is retained as MANUAL REQUIRED.") : "");
+          (final ? (direct ? "\n\nApprove & Submit authorizes this exact draft to this exact form. Editing it invalidates approval. A CAPTCHA pauses the same browser session for Live View verification and /resume; unsupported forms are blocked without manual submission." : "\n\nThis form is not compatible with automatic submission. No submission was made, and you will not be asked to submit it manually.") : "");
         const response = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
           method:"POST", headers:{"content-type":"application/json"},
           body:JSON.stringify({chat_id:account.telegram_chat_id,text:message,disable_web_page_preview:true,
@@ -393,8 +393,8 @@ export async function PATCH(request: Request) {
         const result = await response.json().catch(()=>({}));
         if (!response.ok || result?.ok !== true) return NextResponse.json({ error:"Telegram could not deliver the review message." }, { status:502 });
       }
-      await supabase.from("audit_logs").insert({workspace_id:workspaceId,actor_id:user.id,event_type:"project_bezos.form_submission_review_requested",entity_type:"company_form_submission",entity_id:submission.id,metadata:{draft_sha256:draftSha256,submission_mode:direct?"direct":"manual",channel:"telegram"}});
-      return NextResponse.json({ submission:{id:submission.id,status:submission.status,draftSha256}, message:direct?"Sent the exact draft to Telegram for approval.":"Sent the manual-action notice to Telegram." });
+      await supabase.from("audit_logs").insert({workspace_id:workspaceId,actor_id:user.id,event_type:"project_bezos.form_submission_review_requested",entity_type:"company_form_submission",entity_id:submission.id,metadata:{draft_sha256:draftSha256,submission_mode:direct?"direct":"unsupported",channel:"telegram"}});
+      return NextResponse.json({ submission:{id:submission.id,status:submission.status,draftSha256}, message:direct?"Sent the exact draft to Telegram for approval.":"This form is not eligible for automatic submission; no manual action was requested." });
     }
     if (body?.action === "update_contact_form") {
       const formId = clean(body?.id, 64);
