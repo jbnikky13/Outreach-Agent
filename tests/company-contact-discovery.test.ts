@@ -43,6 +43,14 @@ test("prefers contact forms over newsletter signup forms on the same page", () =
   assert.deepEqual(form?.fields.map(field => field.name), ["company","email","message"]);
 });
 
+
+test("prefers a compatible contact form over a larger unsupported form", () => {
+  const html = '<form id="large-request" method="post"><input name="email" type="email" required><input name="attachment" type="file"><input name="extra1"><input name="extra2"><input name="extra3"></form><form id="contact-us" method="post"><input name="name" required><input name="email" type="email" required><textarea name="message" required></textarea></form>';
+  const form = inspectOfficialHtmlForm(html, "https://manufacturer.example/contact");
+  assert.equal(form?.manualReason, null);
+  assert.deepEqual(form?.fields.map(field => field.name), ["name", "email", "message"]);
+});
+
 test("does not treat directories or article search results as company leads", async () => {
   assert.equal(await discoverOfficialCompanyContact("https://www.kompass.com/company/sample", "Sample company directory"), null);
   assert.equal(await discoverOfficialCompanyContact("https://example.com/news", "Manufacturing industry news article"), null);
