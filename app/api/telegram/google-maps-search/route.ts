@@ -30,7 +30,7 @@ export async function POST(request: Request) {
 
     const apiKey = process.env.GOOGLE_MAPS_API_KEY?.trim();
     if (!apiKey) {
-      return NextResponse.json({ error: "Google Maps is not configured for this Preview. Add GOOGLE_MAPS_API_KEY to the Vercel Preview environment and redeploy." }, { status: 503 });
+      return NextResponse.json({ error: "Google Maps is not configured for this Preview. Add GOOGLE_MAPS_API_KEY to the Vercel environment used by this deployment and redeploy." }, { status: 503 });
     }
 
     const response = await fetch("https://places.googleapis.com/v1/places:searchText", {

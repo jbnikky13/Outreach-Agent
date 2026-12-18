@@ -158,7 +158,15 @@ export async function POST(request: Request) {
       const mapsUrl = clean(body?.mapsUrl, 1000);
       const website = publicHttps(body?.website);
       const service = clean(body?.service, 180) || "Marine services: All marine services";
-      if (!companyName || !address || !mapsUrl || !/^https:\/\/(www\\.)?google\\.[a-z.]+\/maps/i.test(mapsUrl)) {
+      let validMapsUrl = false;
+      try {
+        const parsedMapsUrl = new URL(mapsUrl);
+        const host = parsedMapsUrl.hostname.toLowerCase();
+        validMapsUrl = parsedMapsUrl.protocol === "https:"
+          && (host === "google.com" || host.startsWith("www.google.") || host.startsWith("maps.google."))
+          && parsedMapsUrl.pathname.startsWith("/maps");
+      } catch { validMapsUrl = false; }
+      if (!companyName || !address || !mapsUrl || !validMapsUrl) {
         return NextResponse.json({ error: "The Google Maps candidate is incomplete or its Maps URL is invalid." }, { status: 400 });
       }
       const marine = isMarineIndustry(service + " " + category);
