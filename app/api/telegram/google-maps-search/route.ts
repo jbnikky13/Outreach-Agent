@@ -24,6 +24,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const query = typeof body?.query === "string" ? body.query.trim().slice(0, 180) : "";
     const location = typeof body?.location === "string" ? body.location.trim().slice(0, 120) : "";
+    const pageToken = typeof body?.pageToken === "string" ? body.pageToken.trim().slice(0, 1000) : "";
     if (!query || !location) {
       return NextResponse.json({ error: "Enter a company type or name and a target location." }, { status: 400 });
     }
@@ -43,7 +44,8 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         textQuery: query + " in " + location,
         pageSize: 10,
-        languageCode: "en"
+        languageCode: "en",
+        ...(pageToken ? { pageToken } : {})
       }),
       cache: "no-store",
       signal: AbortSignal.timeout(15000)
@@ -60,7 +62,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Google Places search failed with HTTP " + status + "." }, { status: 502 });
     }
 
-    const payload = await response.json() as { places?: Place[] };
+    const payload = await response.json() as { places?: Place[]; nextPageToken?: string };
     const places = (payload.places || []).flatMap(place => {
       const name = place.displayName?.text?.trim();
       const address = place.formattedAddress?.trim();
@@ -92,6 +94,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       places,
       count: places.length,
+      nextPageToken: payload.nextPageToken || null,
       note: "Google Maps results are discovery candidates, not verified company leads. Confirm the official website and registry evidence before saving a company."
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
