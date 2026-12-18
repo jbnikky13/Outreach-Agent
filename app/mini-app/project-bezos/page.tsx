@@ -1,7 +1,6 @@
 "use client";
 
 import { ensureProjectBezosTelegramSession } from "./telegram-session";
-import RegistryDiscoveryPanel from "./registry-discovery-panel";
 import GoogleMapsDiscoveryPanel from "./google-maps-discovery";
 import { buildMarineContactDraft } from "../../../lib/project-bezos/contact-form-draft";
 import { cleanMarineText } from "../../../lib/server/marine-discovery";
@@ -271,7 +270,6 @@ export default function ProjectBezosPage() {
     <GoogleMapsDiscoveryPanel sector={service}
       onSearchStart={()=>{setResults([]);setQueryUsed("");setScopeIds([]);setShowAllProspects(false);setNotice("");}}
       onVerified={async(companyId,companyName)=>{setScopeIds(old=>[...(old||[]).filter(id=>id!==companyId),companyId]);await load();setNotice(companyName+" was verified from its own website. Its contact-form draft is listed below. Review and edit it before approving.");}} />
-    <RegistryDiscoveryPanel sector={service} location={location} />
 
     <section className="tg-panel">
       <details>
