@@ -226,9 +226,12 @@ export default function ProjectBezosPage() {
     finally {setBusy("");}
   }
 
-  const scoped = scopeIds!==null;
-  const visibleCompanies = scoped && !showAllProspects ? companies.filter(company=>scopeIds!.includes(company.id)) : companies;
-  const hiddenCount = scoped ? companies.filter(company=>!scopeIds!.includes(company.id)).length : 0;
+  // Prospects are hidden until a search runs or a Google Maps place is verified in this visit. Earlier saved prospects stay hidden unless requested.
+  const activeIds = scopeIds ?? [];
+  const visibleCompanies = showAllProspects ? companies : companies.filter(company=>activeIds.includes(company.id));
+  const visibleCompanyIds = new Set(visibleCompanies.map(company=>company.id));
+  const visibleContactForms = showAllProspects ? contactForms : contactForms.filter(form=>visibleCompanyIds.has(form.company_research_id));
+  const hiddenCount = companies.length - visibleCompanies.length;
 
   return <main className="tg-shell">
     <header className="tg-header"><div className="tg-brand"><div className="tg-mark">PB</div><div><b>PROJECT BEZOS</b><span>Company contact-form assistant</span></div></div><span className="tg-note">Private Telegram workspace</span></header>
@@ -320,9 +323,9 @@ export default function ProjectBezosPage() {
     </section>
 
     <section className="tg-panel">
-      <h2>{scoped&&!showAllProspects?"Prospects from your latest search":"Verified company prospects"} · {visibleCompanies.length}</h2>
-      <p className="tg-note">Only records verified against an official company website are shown. Each discovered usable form receives its own draft automatically.{scoped&&!showAllProspects?" Earlier searches are hidden.":""}</p>
-      {hiddenCount>0&&<button className="tg-small-action" type="button" onClick={()=>setShowAllProspects(v=>!v)}>{showAllProspects?"Hide earlier saved prospects":`Show ${hiddenCount} earlier saved prospect${hiddenCount===1?"":"s"}`}</button>}
+      <h2>{showAllProspects?"All saved prospects":"Prospects from your latest search"} · {visibleCompanies.length}</h2>
+      <p className="tg-note">Only records verified against an official company website are shown. Each discovered usable form receives its own draft automatically.{!showAllProspects?" Saved prospects from earlier searches are hidden.":""}</p>
+      {hiddenCount>0&&<button className="tg-small-action" type="button" onClick={()=>setShowAllProspects(v=>!v)}>{showAllProspects?"Hide earlier saved prospects":`Show all ${companies.length} saved prospect${companies.length===1?"":"s"}`}</button>}
       {visibleCompanies.map(company=><article className="tg-pipeline-item" key={company.id}>
         <b>{company.company_name}</b><span>{company.industry||"Manufacturing"} · {company.headquarters||"Location not confirmed"} · {statusLabel(company.research_status)}</span>
         {company.description&&<p>{cleanMarineText(company.description,600)}</p>}
@@ -331,12 +334,12 @@ export default function ProjectBezosPage() {
         <label className="tg-field">Official contact / procurement form URL<input type="url" value={formUrls[company.id]??company.contact_page_url??""} onChange={e=>setFormUrls(old=>({...old,[company.id]:e.target.value}))} placeholder="Open the official site and paste its contact form URL"/></label>
         <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>prepareContactForm(company)}>{busy==="form:"+company.id?"Preparing…":"Prepare this company's contact form"}</button>
       </article>)}
-      {!visibleCompanies.length&&<p className="tg-empty">{scoped?"No verified companies from your latest search. Try another search or verify a Google Maps place.":"No company prospects saved yet."}</p>}
+      {!visibleCompanies.length&&<p className="tg-empty">{scopeIds===null?"Run a search or verify a Google Maps place to see prospects here.":companies.length?"No verified companies from your latest search. Try another search or verify a Google Maps place.":"No company prospects saved yet."}</p>}
     </section>
 
     <section className="tg-panel">
-      <h2>Prepared contact forms · {contactForms.length}</h2><p className="tg-note">Drafts are created automatically from inspected official forms. Edit and save your answers, then send the exact version to your private Telegram chat. Only compatible verified forms receive an Approve & Submit button; protected or unsupported forms stay manual.</p>
-      {contactForms.map(form=>{
+      <h2>Prepared contact forms · {visibleContactForms.length}</h2><p className="tg-note">Drafts are created automatically from inspected official forms. Edit and save your answers, then send the exact version to your private Telegram chat. Only compatible verified forms receive an Approve & Submit button; protected or unsupported forms stay manual.</p>
+      {visibleContactForms.map(form=>{
         const values=editedForms[form.id]||form.proposed_values||{};
         return <article className="tg-result" key={form.id}>
           <div className="tg-result-head"><b>{companies.find(c=>c.id===form.company_research_id)?.company_name||"Company contact form"}</b><small>{statusLabel(form.status)}</small></div>
@@ -347,7 +350,7 @@ export default function ProjectBezosPage() {
           <p className="tg-note">{form.status==="submitted_by_user"?"You confirmed that the company website accepted this submission.":"Review all fields and claims before requesting approval. Telegram will show the exact draft and form URL before you approve submission."}</p>
         </article>;
       })}
-      {!contactForms.length&&<p className="tg-empty">Your contact-form drafts will appear here after you prepare one from a saved company.</p>}
+      {!visibleContactForms.length&&<p className="tg-empty">Your contact-form drafts will appear here after you prepare one from a saved company.</p>}
     </section>
 
     <section className="tg-panel">
