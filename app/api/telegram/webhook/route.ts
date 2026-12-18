@@ -253,8 +253,9 @@ export async function POST(request: Request) {
           error_message:storedStatus==="submitted"?null:(outcome.message||"No verified confirmation was returned.")
         }).eq("submission_id",submissionId).eq("attempt_no",attemptNo).eq("workspace_id",linked.workspace_id);
         const workflowResult = checkpointForWorkerOutcome(outcome);
+        let workflowRun: { id: string; version: number; status: string } | null = null;
         try {
-          const workflowRun = await saveWorkflowCheckpoint(callbackSupabase, {
+          workflowRun = await saveWorkflowCheckpoint(callbackSupabase, {
             workspaceId: linked.workspace_id, submissionId, companyResearchId: submission.company_research_id,
             idempotencyKey: "form-submission:" + submissionId, createdBy: linked.user_id,
             stage: workflowResult.stage, status: workflowResult.status,
