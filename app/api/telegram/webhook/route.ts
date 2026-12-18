@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
+import { buildSignedWorkerRequest, interpretWorkerOutcome, type WorkerOutcome } from "../../../../lib/server/submission-dispatch";
 
 export const runtime = "nodejs";
 
@@ -168,18 +169,16 @@ export async function POST(request: Request) {
           formActionUrl:submission.form_action_url,draftSha256:submission.draft_sha256,
           draftSnapshot:snapshot,issuedAt:Date.now()
         };
-        const body=JSON.stringify(job);
-        const timestamp=String(Date.now());
-        const signature=createHmac("sha256",workerSecret).update(timestamp+"."+body).digest("hex");
-        let outcome:{status:string;errorCode?:string;message?:string;evidence?:Record<string,unknown>}={status:"attempted",errorCode:"WORKER_RESPONSE_UNCLEAR",message:"The browser worker response could not be confirmed."};
+        // Unclear results (network error, bad response) stay "attempted" and are never retried automatically.
+        let outcome: WorkerOutcome = interpretWorkerOutcome(0, {});
         try {
-          const response=await fetch(new URL("/jobs/submit",workerOrigin).toString(),{
-            method:"POST",headers:{"content-type":"application/json","x-pb-timestamp":timestamp,"x-pb-signature":signature},
-            body,signal:AbortSignal.timeout(45000)
+          const signed=buildSignedWorkerRequest({workerUrl,workerSecret,job,timestamp:String(Date.now())});
+          const response=await fetch(signed.url,{
+            method:"POST",headers:signed.headers,
+            body:signed.body,signal:AbortSignal.timeout(45000)
           });
           const payload=await response.json().catch(()=>({}));
-          if (["submitted","attempted","failed","manual_required"].includes(payload?.status)) outcome=payload;
-          else if(response.status===409) outcome={status:"attempted",errorCode:"DUPLICATE_JOB",message:"The worker already claimed this submission; it was not sent again."};
+          outcome=interpretWorkerOutcome(response.status,payload);
         } catch(error) {
           console.error("Project Bezos browser worker dispatch outcome unclear",error);
         }
