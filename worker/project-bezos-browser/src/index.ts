@@ -221,7 +221,7 @@ export class SubmissionLock {
     if (request.method === "GET" && url.pathname.endsWith("/result")) {
       const record = await this.state.storage.get<{ result: unknown; recordedAt: number }>("result:" + submissionId);
       const claim = await this.state.storage.get<{ claimed: boolean; claimedAt?: number }>("submission:" + submissionId);
-      const session = await this.state.storage.get<{ sessionId: string; phase: "before_submit" | "after_submit"; updatedAt: number }>("session:" + submissionId);
+      const session = await this.state.storage.get<{ sessionId: string; phase: "before_submit" | "after_submit"; workspaceId: string; draftSha256: string; updatedAt: number }>("session:" + submissionId);
       if (session) return json({ state: "waiting_human", phase: session.phase, updatedAt: session.updatedAt });
       if (record) return json({ state: "finished", ...record });
       if (claim?.claimed) return json({ state: "indeterminate", claimedAt: claim.claimedAt ?? null });
@@ -240,13 +240,13 @@ export class SubmissionLock {
     }
     if (url.pathname.endsWith("/session")) {
       if (request.method === "GET") {
-        const session = await this.state.storage.get<{ sessionId: string; phase: "before_submit" | "after_submit"; updatedAt: number }>("session:" + submissionId);
+        const session = await this.state.storage.get<{ sessionId: string; phase: "before_submit" | "after_submit"; workspaceId: string; draftSha256: string; updatedAt: number }>("session:" + submissionId);
         return session ? json(session) : json({ error: "Session not found" }, 404);
       }
       if (request.method === "POST") {
-        const session = body as { sessionId?: string; phase?: "before_submit" | "after_submit" };
-        if (!session.sessionId || !["before_submit", "after_submit"].includes(session.phase || "")) return json({ error: "Invalid browser session" }, 400);
-        await this.state.storage.put("session:" + submissionId, { sessionId: session.sessionId, phase: session.phase, updatedAt: Date.now() });
+        const session = body as { sessionId?: string; phase?: "before_submit" | "after_submit"; workspaceId?: string; draftSha256?: string };
+        if (!session.sessionId || !["before_submit", "after_submit"].includes(session.phase || "") || !/^([0-9a-f-]{36})$/i.test(session.workspaceId || "") || !/^[0-9a-f]{64}$/i.test(session.draftSha256 || "")) return json({ error: "Invalid browser session" }, 400);
+        await this.state.storage.put("session:" + submissionId, { sessionId: session.sessionId, phase: session.phase, workspaceId: session.workspaceId, draftSha256: session.draftSha256, updatedAt: Date.now() });
         return json({ stored: true });
       }
       return json({ error: "Method not allowed" }, 405);
@@ -328,7 +328,7 @@ export default {
     if (result.status === "captcha_required") {
       await lock.fetch("https://submission-lock/session?submissionId=" + encodeURIComponent(approvedJob.submissionId), {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ sessionId: result.sessionId, phase: result.resumePhase })
+        body: JSON.stringify({ sessionId: result.sessionId, phase: result.resumePhase, workspaceId: approvedJob.workspaceId, draftSha256: approvedJob.draftSha256 })
       });
       const { sessionId: _sessionId, resumePhase: _resumePhase, ...publicResult } = result;
       return json({ ...publicResult, submissionId: approvedJob.submissionId });
