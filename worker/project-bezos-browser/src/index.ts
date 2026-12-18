@@ -100,10 +100,10 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
     if (requiredMissing.length) return { status: "manual_required" as const, errorCode: "UNMAPPED_REQUIRED_FIELD", message: "The live form contains required fields not covered by the approved draft." };
     if (!assignments.length) return { status: "manual_required" as const, errorCode: "NO_MATCHING_FIELDS", message: "No approved values match the live form fields." };
 
-    const fillResult = await page.evaluate((items) => {
+    const fillResult = await page.evaluate((items, approvedAction) => {\n      const form = [...document.forms].find(candidate => (candidate.action || location.href) === approvedAction);\n      if (!form) return { ok: false, failed: "approved-form" };
       const filled: string[] = [];
       for (const item of items) {
-        const element = [...document.querySelectorAll("input,textarea,select")].find((candidate) => (candidate as HTMLInputElement).name === item.name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | undefined;
+        const element = [...form.querySelectorAll("input,textarea,select")].find((candidate) => (candidate as HTMLInputElement).name === item.name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | undefined;
         if (!element || element.disabled || ("readOnly" in element && element.readOnly)) return { ok: false, failed: item.name };
         if (element instanceof HTMLInputElement && !["text","email","tel","url","number"].includes(element.type.toLowerCase())) return { ok: false, failed: item.name };
         if (element instanceof HTMLSelectElement) {
@@ -120,7 +120,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
         filled.push(item.name);
       }
       return { ok: true, filled };
-    }, assignments);
+    }, assignments, job.formActionUrl);
     if (!fillResult.ok) return { status: "manual_required" as const, errorCode: "FIELD_FILL_FAILED", message: "A field could not be safely filled; no submit action was taken." };
 
     const beforeSubmitUrl = page.url();
