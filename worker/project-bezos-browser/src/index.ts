@@ -197,15 +197,22 @@ export class SubmissionLock {
       if (claim?.claimed) return json({ state: "indeterminate", claimedAt: claim.claimedAt ?? null });
       return json({ state: "not_found" }, 404);
     }
-    if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
-    const body = await request.json().catch(() => null) as { submissionId?: string; result?: unknown } | null;
-    if (!body?.submissionId || body.submissionId !== submissionId) return json({ error: "Invalid submission identity" }, 400);
+    const isSessionRead = request.method === "GET" && url.pathname.endsWith("/session");
+    if (request.method !== "POST" && !isSessionRead) return json({ error: "Method not allowed" }, 405);
+    const body = request.method === "POST"
+      ? await request.json().catch(() => null) as { submissionId?: string; result?: unknown; sessionId?: string; phase?: "before_submit" | "after_submit" } | null
+      : null;
+    if (!isSessionRead && (!body?.submissionId || body.submissionId !== submissionId)) return json({ error: "Invalid submission identity" }, 400);
     if (url.pathname.endsWith("/result")) {
       const existing = await this.state.storage.get("result:" + submissionId);
       if (!existing) await this.state.storage.put("result:" + submissionId, { result: body.result, recordedAt: Date.now() });
       return json({ stored: true });
     }
     if (url.pathname.endsWith("/session")) {
+      if (request.method === "GET") {
+        const session = await this.state.storage.get<{ sessionId: string; phase: "before_submit" | "after_submit"; updatedAt: number }>("session:" + submissionId);
+        return session ? json(session) : json({ error: "Session not found" }, 404);
+      }
       if (request.method === "POST") {
         const session = body as { sessionId?: string; phase?: "before_submit" | "after_submit" };
         if (!session.sessionId || !["before_submit", "after_submit"].includes(session.phase || "")) return json({ error: "Invalid browser session" }, 400);
