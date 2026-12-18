@@ -27,3 +27,10 @@ test("confirmed pre-submit failure is terminal", () => {
     stage: "failed", status: "failed", pendingReason: null
   });
 });
+
+test("unverified submitted response pauses for human confirmation", () => {
+  const result = checkpointForWorkerOutcome({ status: "submitted" });
+  assert.equal(result.stage, "submission_confirmation");
+  assert.equal(result.status, "waiting_for_human");
+  assert.match(result.pendingReason || "", /no verifiable confirmation/);
+});
