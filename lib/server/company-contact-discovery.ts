@@ -119,6 +119,7 @@ function discoverLinks(html: string, pageUrl: string, origin: string): string[] 
 function isNonContactForm(context: string, fields: Array<{ name?: string; id?: string; label?: string; placeholder?: string }> = []): boolean {
   const fieldSignal = fields.map(field => [field.name, field.id, field.label, field.placeholder].filter(Boolean).join(" ")).join(" ");
   // Shopify newsletter forms commonly expose updates[] / contact[tags] instead of a newsletter form ID.
+  // Keep form-level marketing labels distinct from optional checkbox fields on a real inquiry form.
   const contextSignal = context.toLowerCase();
   const fieldOnlySignal = fieldSignal.toLowerCase();
   return /newsletter|subscribe|subscription|mailing.?list|search.?form|login|sign.?in|register|account.?form|add.?to.?cart|cart.?form/.test(contextSignal)
