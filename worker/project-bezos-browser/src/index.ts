@@ -257,7 +257,7 @@ export class SubmissionLock {
       ? await request.json().catch(() => null) as { submissionId?: string; result?: unknown; sessionId?: string; phase?: "before_submit" | "after_submit" } | null
       : null;
     if (request.method === "POST" && !body) return json({ error: "Invalid request body" }, 400);
-    if (!isSessionRead && (!body?.submissionId || body.submissionId !== submissionId)) return json({ error: "Invalid submission identity" }, 400);
+    if (!isSessionRead && body?.submissionId !== submissionId) return json({ error: "Invalid submission identity" }, 400);
     if (url.pathname.endsWith("/result")) {
       const existing = await this.state.storage.get("result:" + submissionId);
       if (!existing) await this.state.storage.put("result:" + submissionId, { result: body!.result, recordedAt: Date.now() });
