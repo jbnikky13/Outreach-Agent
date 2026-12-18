@@ -120,7 +120,7 @@ function isNonContactForm(context: string, fields: Array<{ name?: string; id?: s
   const fieldSignal = fields.map(field => [field.name, field.id, field.label, field.placeholder].filter(Boolean).join(" ")).join(" ");
   const signal = (context + " " + fieldSignal).toLowerCase();
   // Shopify newsletter forms commonly expose updates[] / contact[tags] instead of a newsletter form ID.
-  return /newsletter|subscribe|subscription|mailing.?list|marketing.?preferences|promotional.?updates|updates\\[\\]|contact\\[tags\\]|search.?form|login|sign.?in|register|account.?form|add.?to.?cart|cart.?form/.test(signal);
+  return /newsletter|subscribe|subscription|mailing.?list|marketing.?preferences|promotional.?updates|updates\[\]|contact\[tags\]|search.?form|login|sign.?in|register|account.?form|add.?to.?cart|cart.?form/.test(signal);
 }
 function escapeRegExp(value: string): string { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
