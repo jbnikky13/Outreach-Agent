@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { buildSignedWorkerRequest, interpretWorkerOutcome, type WorkerOutcome } from "../../../../lib/server/submission-dispatch";
+import { checkpointForWorkerOutcome, saveWorkflowCheckpoint } from "../../../../lib/server/project-bezos-workflow";
 
 export const runtime = "nodejs";
 
@@ -136,6 +137,25 @@ export async function POST(request: Request) {
           await answer("This approval was already used or the draft changed. No duplicate submission was started.");
           return NextResponse.json({ok:true});
         }
+        try {
+          await saveWorkflowCheckpoint(callbackSupabase, {
+            workspaceId: linked.workspace_id, submissionId, companyResearchId: submission.company_research_id,
+            idempotencyKey: "form-submission:" + submissionId,
+            createdBy: linked.user_id, stage: "browser_fill", status: "running",
+            checkpoint: { draftSha256: submission.draft_sha256, attempt: (submission.attempt_count || 0) + 1, channel: "telegram" },
+            decision: { action: "approve_exact_draft", callbackIdHash: createHash("sha256").update(callback.id).digest("hex") },
+            decisionBy: linked.user_id
+          });
+        } catch (checkpointError) {
+          console.error("Project Bezos durable checkpoint unavailable; dispatch blocked", checkpointError);
+          await callbackSupabase.from("company_form_submissions").update({
+            status: "manual_required", last_error_code: "WORKFLOW_CHECKPOINT_UNAVAILABLE",
+            last_error_message: "Durable workflow tracking is unavailable. No browser submission was started."
+          }).eq("id", submissionId).eq("workspace_id", linked.workspace_id);
+          await answer("Approval recorded, but durable workflow tracking is unavailable. No form was submitted.");
+          await reply(callback.message.chat.id, "The approval was saved, but the durable workflow checkpoint could not be written. No form was submitted. Please contact the workspace administrator before retrying.");
+          return NextResponse.json({ ok: true });
+        }
         if (!workerUrl || !workerSecret) {
           await callbackSupabase.from("company_form_submissions").update({
             status:"manual_required",last_error_code:"WORKER_NOT_CONFIGURED",
@@ -196,6 +216,22 @@ export async function POST(request: Request) {
           error_code:storedStatus==="submitted"?null:(outcome.errorCode||"WORKER_UNCONFIRMED"),
           error_message:storedStatus==="submitted"?null:(outcome.message||"No verified confirmation was returned.")
         }).eq("submission_id",submissionId).eq("attempt_no",attemptNo).eq("workspace_id",linked.workspace_id);
+        const workflowResult = checkpointForWorkerOutcome(outcome);
+        try {
+          await saveWorkflowCheckpoint(callbackSupabase, {
+            workspaceId: linked.workspace_id, submissionId, companyResearchId: submission.company_research_id,
+            idempotencyKey: "form-submission:" + submissionId, createdBy: linked.user_id,
+            stage: workflowResult.stage, status: workflowResult.status,
+            pendingReason: workflowResult.pendingReason,
+            checkpoint: { draftSha256: submission.draft_sha256, attempt: attemptNo, workerJobId, submissionStatus: storedStatus, confirmationEvidenceRecorded: storedStatus === "submitted" }
+          });
+        } catch (checkpointError) {
+          console.error("Project Bezos workflow outcome checkpoint failed", checkpointError);
+          await callbackSupabase.from("company_form_submissions").update({
+            status: "manual_required", last_error_code: "WORKFLOW_CHECKPOINT_UPDATE_FAILED",
+            last_error_message: "Submission outcome recorded, but workflow checkpoint update failed. Manual verification required."
+          }).eq("id", submissionId).eq("workspace_id", linked.workspace_id);
+        }
         await callbackSupabase.from("audit_logs").insert({
           workspace_id:linked.workspace_id,actor_id:linked.user_id,event_type:"project_bezos.form_submission_"+storedStatus,
           entity_type:"company_form_submission",entity_id:submissionId,
