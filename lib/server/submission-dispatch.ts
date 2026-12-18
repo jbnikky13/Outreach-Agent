@@ -53,3 +53,16 @@ export function buildSignedWorkerResumeRequest(input: { workerUrl: string; worke
     body
   };
 }
+
+
+// Signed, read-only rendered-browser inspection. It never submits a form.
+export function buildSignedWorkerInspectionRequest(input: { workerUrl: string; workerSecret: string; pageUrl: string; timestamp: string }) {
+  const origin = validateWorkerUrl(input.workerUrl);
+  const body = JSON.stringify({ url: input.pageUrl });
+  const signature = createHmac("sha256", input.workerSecret).update(input.timestamp + "." + body).digest("hex");
+  return {
+    url: new URL("/jobs/inspect", origin).toString(),
+    headers: { "content-type": "application/json", "x-pb-timestamp": input.timestamp, "x-pb-signature": signature },
+    body
+  };
+}
