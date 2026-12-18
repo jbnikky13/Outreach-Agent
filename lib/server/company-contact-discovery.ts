@@ -123,7 +123,7 @@ function isNonContactForm(context: string, fields: Array<{ name?: string; id?: s
   const contextSignal = context.toLowerCase();
   const fieldOnlySignal = fieldSignal.toLowerCase();
   return /newsletter|subscribe|subscription|mailing.?list|search.?form|login|sign.?in|register|account.?form|add.?to.?cart|cart.?form/.test(contextSignal)
-    || /marketing.?preferences|promotional.?updates|updates\\[\\]|contact\\[tags\\]/.test(fieldOnlySignal);
+    || /marketing.?preferences|promotional.?updates|updates\[\]|contact\[tags\]/.test(fieldOnlySignal);
 }
 function escapeRegExp(value: string): string { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
