@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     const callback = update.callback_query;
     if (callback?.id && typeof callback.from?.id === "number" && typeof callback.message?.chat?.id === "number" && typeof callback.data === "string") {
       const formCallbackMatch = callback.data.match(/^pbf:([sc]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);
-      const callbackMatch = callback.data.match(/^pba:([are]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);\n      const workflowCallbackMatch = callback.data.match(/^pbh:([vc]):([0-9a-f-]{36}):(\\d{1,8})$/i);
+      const callbackMatch = callback.data.match(/^pba:([are]):([0-9a-f-]{36}):([0-9a-f]{12})$/i);\n      const workflowCallbackMatch = callback.data.match(/^pbh:([vc]):([0-9a-f-]{36}):(\d{1,8})$/i);
       const callbackSupabase = createClient(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY"), {
         auth: { autoRefreshToken: false, persistSession: false }
       });
@@ -108,7 +108,7 @@ export async function POST(request: Request) {
         const [, workflowAction, workflowId, versionText] = workflowCallbackMatch;
         const expectedVersion = Number(versionText);
         const { data: workflow } = await callbackSupabase.from("project_bezos_workflow_runs")
-          .select("id,workspace_id,status,version,submission_id,checkpoint")
+          .select("id,workspace_id,status,version,resume_count,submission_id,checkpoint")
           .eq("id", workflowId).eq("workspace_id", linked.workspace_id)
           .eq("status", "waiting_for_human").eq("version", expectedVersion).maybeSingle();
         if (!workflow) {
