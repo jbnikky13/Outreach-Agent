@@ -173,7 +173,7 @@ export default function ProjectBezosPage() {
     try {
       const response=await fetch("/api/telegram/marine-opportunities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"prepare_contact_form",companyResearchId:company.id,formUrl,purpose:"Request information about the company's procurement or supplier-registration process.",proposedValues:values,fieldHints:hints})});
       const data=await response.json();if(!response.ok) throw new Error(data.error || "Could not prepare contact form.");
-      await load();setNotice("Contact-form draft prepared. Review and edit every field, then open the official form to submit.");
+      await load();setNotice("Contact-form draft prepared. Review and edit every field, then send the exact draft to Telegram for automatic submission approval.");
     } catch(cause) {setError(cause instanceof Error?cause.message:"Could not prepare contact form.");}
     finally {setBusy("");}
   }
@@ -193,7 +193,7 @@ export default function ProjectBezosPage() {
     try {
       const response=await fetch("/api/telegram/marine-opportunities",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"update_contact_form",id:form.id,status,proposedValues:values})});
       const data=await response.json();if(!response.ok) throw new Error(data.error || "Could not update draft.");
-      await load();setNotice(status==="approved_for_manual_entry"?"Draft marked ready for your manual entry. Nothing was submitted.":"Contact-form draft updated.");
+      await load();setNotice("Contact-form draft updated.");
     } catch(cause) {setError(cause instanceof Error?cause.message:"Could not update contact-form draft.");}
     finally {setBusy("");}
   }
@@ -209,11 +209,6 @@ export default function ProjectBezosPage() {
       setNotice(data.message||"The exact draft was sent to Telegram. Approve & Submit is available in your private bot chat when the form is compatible.");
     } catch(cause) {setError(cause instanceof Error?cause.message:"Could not request Telegram approval.");}
     finally {setBusy("");}
-  }
-
-  async function confirmSubmitted(form:ContactForm) {
-    if(!window.confirm("Have you completed and submitted this form on the company official website? Only confirm if the website accepted your submission.")) return;
-    await updateContactForm(form,"submitted_by_user");
   }
 
   async function updateContract(item:Contract) {
@@ -292,6 +287,7 @@ export default function ProjectBezosPage() {
           const form=selected?.id?contactForms.find(item=>item.company_research_id===selected.id):undefined;
           const meta=form?.field_hints.find(item=>item.field==="__submission__");
           const fields=form?.field_hints.filter(item=>item.field!=="__submission__")||[];
+          const directEligible=meta?.submissionMode==="direct"&&meta?.method==="POST"&&!!meta?.formAction;
           const values=form?(editedForms[form.id]||form.proposed_values):{};
           if(!selected)return <p className="tg-empty">Select a verified company to inspect its contact draft.</p>;
           return <>
@@ -299,17 +295,17 @@ export default function ProjectBezosPage() {
             <p className="tg-note">Official website: <a href={selected.website||selected.url} target="_blank" rel="noreferrer">{selected.website||selected.url}</a></p>
             {selected.contactUrl&&<p className="tg-note"><a href={selected.contactUrl} target="_blank" rel="noreferrer">Open discovered contact form</a></p>}
             {form?<>
-              <p className="tg-note">{meta?.submissionMode==="direct"?"Static same-origin form inspected. Approve the draft before submitting.":"Manual submission required: "+(meta?.reason||selected.submissionReason||"No compatible static form.")}</p>
+              <p className="tg-note">{directEligible?"Compatible same-origin form inspected. Send the exact draft to Telegram for your approval; the bot will fill and submit it automatically.":"Not currently compatible with automatic submission: "+(meta?.reason||selected.submissionReason||"No compatible form was detected.")+" The draft stays editable; no manual submission will be requested."}</p>
               {fields.map(field=><label className="tg-field" key={field.valueKey}>{field.field}{field.required?" *":""}
                 {field.type==="textarea"?<textarea rows={3} value={values[field.valueKey]||""} onChange={e=>setEditedForms(old=>({...old,[form.id]:{...values,[field.valueKey]:e.target.value}}))}/>:field.type==="select"&&field.options?.length?<select value={values[field.valueKey]||""} onChange={e=>setEditedForms(old=>({...old,[form.id]:{...values,[field.valueKey]:e.target.value}}))}><option value="">Choose…</option>{field.options.map(option=><option key={option} value={option}>{option}</option>)}</select>:<input type={["email","tel","url","number"].includes(field.type||"")?field.type:"text"} value={values[field.valueKey]||""} required={field.required} onChange={e=>setEditedForms(old=>({...old,[form.id]:{...values,[field.valueKey]:e.target.value}}))}/>}
               </label>)}
-              <div className="tg-actions"><button className="tg-small-action" type="button" onClick={()=>updateContactForm(form,"needs_review")}>Save draft edits</button><button className="tg-small-action" type="button" onClick={()=>updateContactForm(form,"approved_for_manual_entry")}>Approve draft</button></div>
-              {form.status==="approved_for_manual_entry"&&meta?.submissionMode==="direct"&&meta.formAction?<form action={meta.formAction} method="post" target="_blank" onSubmit={event=>{const missing=fields.filter(field=>field.required&&!String(values[field.valueKey]||"").trim());if(missing.length){event.preventDefault();setError("Complete the required fields before submitting: "+missing.map(field=>field.field).join(", "));return;}if(!window.confirm("Submit this approved form to "+(selected.companyName||"the company")+"?"))event.preventDefault();}}>
-                {fields.map(field=><input key={field.valueKey} type="hidden" name={field.name||field.valueKey} value={values[field.valueKey]||""}/>)}
-                <button className="tg-primary" type="submit">Submit to company website</button>
-              </form>:form.status==="approved_for_manual_entry"?<a className="tg-small-action" href={form.form_url} target="_blank" rel="noreferrer">Open form for manual submission</a>:<p className="tg-note">Approve the draft before submitting or opening the form.</p>}
-              {form.status==="approved_for_manual_entry"&&<button className="tg-small-action" type="button" onClick={()=>confirmSubmitted(form)}>I confirm the company accepted my submission</button>}
-              <p className="tg-note">Opening the form never marks it submitted.</p>
+              <div className="tg-actions">
+                <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>updateContactForm(form,"needs_review")}>Save draft edits</button>
+                {directEligible
+                  ? <button className="tg-small-action" type="button" disabled={!!busy||form.status==="submitted_by_user"} onClick={()=>requestTelegramApproval(form)}>{busy==="telegram:"+form.id?"Sending to Telegram…":"Send to Telegram for approval"}</button>
+                  : <button className="tg-small-action" type="button" disabled>Automatic submission not yet supported</button>}
+              </div>
+              <p className="tg-note">{directEligible?"After you approve the exact draft in your private Telegram chat, the bot fills and submits it. If a CAPTCHA appears, you receive a secure Live View link and can resume the same submission.":"This form is not currently compatible with automatic submission. It remains saved and editable; the bot will not ask you to submit it manually."}</p>
             </>:<p className="tg-empty">{selected.contactUrl?"Contact page found, but no usable form was detected. Use the manual contact page.":"No public contact or supplier form was found."}</p>}
           </>;
         })()}</div>
@@ -338,7 +334,7 @@ export default function ProjectBezosPage() {
     </section>
 
     <section className="tg-panel">
-      <h2>Prepared contact forms · {visibleContactForms.length}</h2><p className="tg-note">Drafts are created automatically from inspected official forms. Edit and save your answers, then send the exact version to your private Telegram chat. Only compatible verified forms receive an Approve & Submit button; protected or unsupported forms stay manual.</p>
+      <h2>Prepared contact forms · {visibleContactForms.length}</h2><p className="tg-note">Drafts are created from inspected official forms. Edit and save your answers, then send the exact version to your private Telegram chat for approval. Compatible forms are filled and submitted automatically after your approval. CAPTCHA pauses are handed back to you and then resumed by the bot; unsupported forms are clearly blocked, not routed to manual submission.</p>
       {visibleContactForms.map(form=>{
         const values=editedForms[form.id]||form.proposed_values||{};
         const submissionHint=form.field_hints?.find(hint=>hint.field==="__submission__"||hint.name==="__submission__");
@@ -348,8 +344,13 @@ export default function ProjectBezosPage() {
           <a href={form.form_url} target="_blank" rel="noreferrer">Open official contact form</a>
           <p className="tg-note">{form.purpose}</p>
           {Object.entries(values).map(([key,value])=><label className="tg-field" key={key}>{statusLabel(key)}<textarea rows={key==="message"?7:2} value={value} onChange={e=>setEditedForms(old=>({...old,[form.id]:{...values,[key]:e.target.value}}))}/><button className="tg-small-action" type="button" onClick={()=>copyValue(value)}>Copy {statusLabel(key)}</button></label>)}
-          <div className="tg-actions"><button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>updateContactForm(form,"needs_review")}>Save edits</button>{directEligible?<button className="tg-small-action" type="button" disabled={!!busy||form.status==="submitted_by_user"} onClick={()=>requestTelegramApproval(form)}>{busy==="telegram:"+form.id?"Sending to Telegram…":"Send to Telegram for approval"}</button>:<button className="tg-small-action" type="button" disabled={!!busy||form.status==="submitted_by_user"||form.status==="approved_for_manual_entry"} onClick={()=>updateContactForm(form,"approved_for_manual_entry")}>{form.status==="approved_for_manual_entry"?"Approved for manual submission":"Approve for manual submission"}</button>}{form.status==="approved_for_manual_entry"?<a className="tg-small-action" href={form.form_url} target="_blank" rel="noreferrer">Open form to submit</a>:<button className="tg-small-action" type="button" disabled>Approve the draft before opening the form</button>}{form.status!=="submitted_by_user"&&<button className="tg-small-action" type="button" disabled={!!busy||form.status!=="approved_for_manual_entry"} onClick={()=>confirmSubmitted(form)}>I submitted it</button>}</div>
-          <p className="tg-note">{form.status==="submitted_by_user"?"You confirmed that the company website accepted this submission.":directEligible?"Review the exact draft in your private Telegram chat. The Approve & Submit button there authorizes only this version and this official form.":"This form is manual-only. Approving it marks it ready for your manual submission; it does not submit anything automatically."}</p>
+          <div className="tg-actions">
+            <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>updateContactForm(form,"needs_review")}>Save edits</button>
+            {directEligible
+              ? <button className="tg-small-action" type="button" disabled={!!busy||form.status==="submitted_by_user"} onClick={()=>requestTelegramApproval(form)}>{busy==="telegram:"+form.id?"Sending to Telegram…":"Send to Telegram for approval"}</button>
+              : <button className="tg-small-action" type="button" disabled>Automatic submission not yet supported</button>}
+          </div>
+          <p className="tg-note">{directEligible?"Review the exact draft in your private Telegram chat. Approve & Submit authorizes the bot to fill and submit only this version and official form. If CAPTCHA appears, complete it in Live View and send /resume SUBMISSION_ID.":"This form is not currently compatible with automatic submission. It remains saved and editable; no manual submission will be requested."}</p>
         </article>;
       })}
       {!visibleContactForms.length&&<p className="tg-empty">Your contact-form drafts will appear here after you prepare one from a saved company.</p>}
