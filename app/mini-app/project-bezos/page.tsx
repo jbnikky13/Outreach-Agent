@@ -4,6 +4,7 @@ import { ensureProjectBezosTelegramSession } from "./telegram-session";
 import RegistryDiscoveryPanel from "./registry-discovery-panel";
 import GoogleMapsDiscoveryPanel from "./google-maps-discovery";
 import { buildMarineContactDraft } from "../../../lib/project-bezos/contact-form-draft";
+import { cleanMarineText } from "../../../lib/server/marine-discovery";
 import { useEffect, useState } from "react";
 
 type SearchResult = { title: string; url: string; content: string; score: number; id?: string; companyName?: string; website?: string; contactUrl?: string | null; submissionMode?: string; submissionReason?: string; formFieldCount?: number };
@@ -40,6 +41,9 @@ export default function ProjectBezosPage() {
   const [contractStatuses,setContractStatuses] = useState<Record<string,string>>({});
   const [contractNotes,setContractNotes] = useState<Record<string,string>>({});
   const [editedForms,setEditedForms] = useState<Record<string,Record<string,string>>>({});
+  // Company ids from the latest search (null = no search yet this visit). Prospects outside this list are hidden until requested.
+  const [scopeIds,setScopeIds] = useState<string[]|null>(null);
+  const [showAllProspects,setShowAllProspects] = useState(false);
 
   async function loadProfile() {
     const response = await fetch("/api/telegram/company-profile",{cache:"no-store"});
@@ -111,12 +115,12 @@ export default function ProjectBezosPage() {
     : ["tenders procurement contracts", service, location, keywords].filter(Boolean).join(" ");
 
   async function search() {
-    setBusy("search");setError("");setNotice("");setResults([]);
+    setBusy("search");setError("");setNotice("");setResults([]);setScopeIds([]);setShowAllProspects(false);
     try {
       const response=await fetch("/api/telegram/marine-opportunities",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"search",mode,service,location,keywords,count})});
       const data=await response.json();
       if(!response.ok) throw new Error(data.error || "Search failed.");
-      setResults(data.results || []);setQueryUsed(data.query || "");
+      setResults(data.results || []);setQueryUsed(data.query || "");setScopeIds((data.results||[]).map((item:SearchResult)=>item.id||"").filter(Boolean));
       const d=data.diagnostics;
       setNotice(d ? `Searched ${d.searched} web results, checked ${d.candidates} companies, verified ${d.verified} of ${d.requested} requested (${d.withContactForm} with a contact form).` : (data.count || 0)+" web results found. Treat each as an unverified lead until its original source is checked.");
     } catch(cause) {setError(cause instanceof Error?cause.message:"Company search failed.");}
@@ -222,6 +226,10 @@ export default function ProjectBezosPage() {
     finally {setBusy("");}
   }
 
+  const scoped = scopeIds!==null;
+  const visibleCompanies = scoped && !showAllProspects ? companies.filter(company=>scopeIds!.includes(company.id)) : companies;
+  const hiddenCount = scoped ? companies.filter(company=>!scopeIds!.includes(company.id)).length : 0;
+
   return <main className="tg-shell">
     <header className="tg-header"><div className="tg-brand"><div className="tg-mark">PB</div><div><b>PROJECT BEZOS</b><span>Company contact-form assistant</span></div></div><span className="tg-note">Private Telegram workspace</span></header>
     <section className="tg-welcome"><p className="tg-eyebrow">COMPANY BUSINESS DEVELOPMENT</p><h1>Find a company. Prepare its contact form.</h1><p>Search across manufacturing and marine services, save official company contact or supplier-registration pages, then prepare tailored, editable form answers from your saved company profile. Review and enter everything yourself.</p></section>
@@ -248,16 +256,14 @@ export default function ProjectBezosPage() {
       </div>
     </section>
 
-    <GoogleMapsDiscoveryPanel onUseCandidate={(name, address) => {
-      setMode("companies");
-      setKeywords(name);
-      setLocation(address);
-      setResults([]);
-      setNotice("Google Maps candidate selected. Run the verified company search below to inspect its official website before saving it.");
-    }} />
+    <GoogleMapsDiscoveryPanel sector={service}
+      onSearchStart={()=>{setResults([]);setQueryUsed("");setScopeIds([]);setShowAllProspects(false);setNotice("");}}
+      onVerified={async(companyId,companyName)=>{setScopeIds(old=>[...(old||[]).filter(id=>id!==companyId),companyId]);await load();setNotice(companyName+" was verified from its own website. Its contact-form draft is listed below. Review and edit it before approving.");}} />
     <RegistryDiscoveryPanel sector={service} location={location} />
 
     <section className="tg-panel">
+      <details>
+      <summary><b>Optional: free public web search</b> <span className="tg-note">Less reliable than Google Maps. Check each result before drafting.</span></summary>
       <div className="tg-panel-head"><h2>Find companies and procurement opportunities</h2></div>
       <div className="tg-tabs"><button type="button" className={mode==="companies"?"active":""} onClick={()=>{setMode("companies");setResults([]);}}>Find companies</button><button type="button" className={mode==="contracts"?"active":""} onClick={()=>{setMode("contracts");setResults([]);}}>Find tenders & contracts</button></div>
       <div className="tg-form">
@@ -310,19 +316,22 @@ export default function ProjectBezosPage() {
         <button className="tg-small-action" type="button" onClick={()=>saveContract(result)}>Save contract lead</button>
       </article>)}
       {mode==="contracts"&&!results.length&&<p className="tg-empty">Search for tenders and contracts.</p>}
+      </details>
     </section>
 
     <section className="tg-panel">
-      <h2>Verified company prospects · {companies.length}</h2><p className="tg-note">Only records verified against an official company website are shown. Each discovered usable form receives its own draft automatically.</p>
-      {companies.map(company=><article className="tg-pipeline-item" key={company.id}>
+      <h2>{scoped&&!showAllProspects?"Prospects from your latest search":"Verified company prospects"} · {visibleCompanies.length}</h2>
+      <p className="tg-note">Only records verified against an official company website are shown. Each discovered usable form receives its own draft automatically.{scoped&&!showAllProspects?" Earlier searches are hidden.":""}</p>
+      {hiddenCount>0&&<button className="tg-small-action" type="button" onClick={()=>setShowAllProspects(v=>!v)}>{showAllProspects?"Hide earlier saved prospects":`Show ${hiddenCount} earlier saved prospect${hiddenCount===1?"":"s"}`}</button>}
+      {visibleCompanies.map(company=><article className="tg-pipeline-item" key={company.id}>
         <b>{company.company_name}</b><span>{company.industry||"Manufacturing"} · {company.headquarters||"Location not confirmed"} · {statusLabel(company.research_status)}</span>
-        {company.description&&<p>{company.description}</p>}
+        {company.description&&<p>{cleanMarineText(company.description,600)}</p>}
         {company.website&&<a href={company.website} target="_blank" rel="noreferrer">Company website</a>}
         {(company.source_urls||[]).map(url=><a key={url} href={url} target="_blank" rel="noreferrer">Research source</a>)}
         <label className="tg-field">Official contact / procurement form URL<input type="url" value={formUrls[company.id]??company.contact_page_url??""} onChange={e=>setFormUrls(old=>({...old,[company.id]:e.target.value}))} placeholder="Open the official site and paste its contact form URL"/></label>
         <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>prepareContactForm(company)}>{busy==="form:"+company.id?"Preparing…":"Prepare this company's contact form"}</button>
       </article>)}
-      {!companies.length&&<p className="tg-empty">No company prospects saved yet.</p>}
+      {!visibleCompanies.length&&<p className="tg-empty">{scoped?"No verified companies from your latest search. Try another search or verify a Google Maps place.":"No company prospects saved yet."}</p>}
     </section>
 
     <section className="tg-panel">

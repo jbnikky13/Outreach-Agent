@@ -14,11 +14,16 @@ type Place = {
   category: string;
 };
 
-export default function GoogleMapsDiscoveryPanel({ onUseCandidate }: { onUseCandidate: (name: string, address: string) => void }) {
+export default function GoogleMapsDiscoveryPanel({ sector, onSearchStart, onVerified }: {
+  sector: string;
+  onSearchStart: () => void;
+  onVerified: (companyId: string, companyName: string) => void;
+}) {
   const [query, setQuery] = useState("manufacturing companies");
   const [location, setLocation] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
   const [busy, setBusy] = useState(false);
+  const [verifying, setVerifying] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
 
@@ -27,6 +32,7 @@ export default function GoogleMapsDiscoveryPanel({ onUseCandidate }: { onUseCand
     setError("");
     setNote("");
     setPlaces([]);
+    onSearchStart();
     try {
       const response = await fetch("/api/telegram/google-maps-search", {
         method: "POST",
@@ -44,9 +50,28 @@ export default function GoogleMapsDiscoveryPanel({ onUseCandidate }: { onUseCand
     }
   }
 
+  async function verify(place: Place) {
+    setVerifying(place.id || place.mapsUrl);
+    setError("");
+    try {
+      const response = await fetch("/api/telegram/marine-opportunities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "verify_google_place", name: place.name, website: place.website, address: place.address, category: place.category, sector })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not verify this place.");
+      onVerified(data.result.id, data.result.companyName || place.name);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not verify this place.");
+    } finally {
+      setVerifying("");
+    }
+  }
+
   return <section className="tg-panel">
-    <div className="tg-panel-head"><h2>Google Maps company discovery</h2><span className="tg-note">Places search · server-side key</span></div>
-    <p className="tg-note">Find nearby manufacturers, marine operators and suppliers using Google Maps. Results are candidates only; Project Bezos still requires official-website verification before a company is treated as a verified lead.</p>
+    <div className="tg-panel-head"><h2>Google Maps company discovery</h2><span className="tg-note">Start here</span></div>
+    <p className="tg-note">Search Google Maps, then verify a place's own website. A verified place becomes a prospect with an editable contact-form draft. Nothing is submitted until you approve it.</p>
     <div className="tg-form">
       <label>Company type or name<input value={query} onChange={event => setQuery(event.target.value)} placeholder="e.g. marine logistics companies" /></label>
       <label>Target location<input value={location} onChange={event => setLocation(event.target.value)} placeholder="e.g. Dubai, UAE" /></label>
@@ -57,12 +82,14 @@ export default function GoogleMapsDiscoveryPanel({ onUseCandidate }: { onUseCand
     {!!places.length && <div className="tg-form">
       {places.map(place => <article className="tg-result" key={place.id || place.mapsUrl}>
         <b>{place.name}</b>
-        <p className="tg-note">{place.category} · {place.businessStatus.replace(/_/g, " ")}</p>
+        <p className="tg-note">{place.category} · {place.businessStatus.replace(/_/g, " ").toLowerCase()}</p>
         <p>{place.address}</p>
         <div className="tg-actions">
           <a className="tg-small-action" href={place.mapsUrl} target="_blank" rel="noreferrer">View on Google Maps</a>
-          {place.website && <a className="tg-small-action" href={place.website} target="_blank" rel="noreferrer">Official website candidate</a>}
-          <button className="tg-small-action" type="button" onClick={() => onUseCandidate(place.name, place.address)}>Use in verified company search</button>
+          {place.website && <a className="tg-small-action" href={place.website} target="_blank" rel="noreferrer">Open website</a>}
+          {place.website
+            ? <button className="tg-small-action" type="button" disabled={!!verifying} onClick={() => verify(place)}>{verifying === (place.id || place.mapsUrl) ? "Verifying website…" : "Verify website & prepare draft"}</button>
+            : <p className="tg-note">No website listed on Google. Find its official site in the optional web search, then verify it there.</p>}
         </div>
       </article>)}
     </div>}

@@ -1,8 +1,26 @@
 export const marineContractTypes = ["tender", "rfq", "eoi", "vendor_registration", "subcontract", "partnership", "direct_outreach", "unknown"] as const;
 export const marineContractStatuses = ["new", "monitoring", "qualified", "not_qualified", "proposal_preparing", "submitted", "won", "lost", "closed"] as const;
 
+const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”" };
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
+    if (entity[0] === "#") {
+      const code = entity[1].toLowerCase() === "x" ? parseInt(entity.slice(2), 16) : parseInt(entity.slice(1), 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
+    }
+    return NAMED_ENTITIES[entity.toLowerCase()] ?? match;
+  });
+}
+
+// Scraped pages often arrive as escaped HTML (&lt;div&gt;...). Decode it, remove markup, and keep the readable text.
+export function stripHtmlText(value: string): string {
+  const decoded = decodeEntities(decodeEntities(value));
+  return decodeEntities(decoded.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " "));
+}
+
 export function cleanMarineText(value: unknown, max = 2000): string {
-  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+  return typeof value === "string" ? stripHtmlText(value).replace(/\s+/g, " ").trim().slice(0, max) : "";
 }
 
 export function marinePublicHttpsUrl(value: unknown): string | null {
@@ -64,7 +82,7 @@ const NON_COMPANY_HOSTS = [
   /(^|\.)(google|bing|duckduckgo|yahoo)\.[a-z.]+$/i, /^news\./i
 ];
 const NON_COMPANY_PATH = /\/(news|blog|blogs|article|articles|press|press-releases|insights|resources|directory|directories|database|tag|tags|category|categories|guide|guides|reviews|magazine|wiki|list|lists)(\/|$|\.html?$)/i;
-const NON_COMPANY_TITLE = /\b(top\s+\d+|best\s+\d+|list of|guide to|how to|what is|what are|news:|blog|press release|article|market report|market size|directory|database|yellow pages|reviews?)\b/i;
+const NON_COMPANY_TITLE = /\b(top\s+\d+|best\s+\d+|list of|guide to|how to|what is|what are|what happens|news:|blog|press release|article|market report|market size|directory|database|yellow pages|reviews?|faqs?|complaints?|privacy policy|terms (?:of|and) (?:use|service)|cookie policy)\b/i;
 
 export function isNonCompanyResult(result: { title: string; url: string }): boolean {
   let path = "";

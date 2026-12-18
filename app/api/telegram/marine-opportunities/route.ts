@@ -183,6 +183,24 @@ export async function POST(request: Request) {
       await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.verified_company_search", entity_type: "company_research", entity_id: null, metadata: { mode, service, industry, location, requested: count, candidate_count: candidates.length, verified_count: results.length, drafts_created: results.filter(item => item.contactForm).length } });
       return NextResponse.json({ mode, query, results, count: results.length, diagnostics, source: "Tavily + industry-specific official-site verification", industry, note: "Only individual companies whose official websites passed verification are returned. Drafts are created automatically when an inspectable contact form is found." });
     }
+    if (action === "verify_google_place") {
+      // A Google Maps place becomes a prospect only after its own website passes official-site verification.
+      const name = clean(body?.name, 240);
+      const website = publicHttps(body?.website);
+      const address = clean(body?.address, 300);
+      const category = clean(body?.category, 120);
+      const sector = clean(body?.sector, 180) || "All manufacturing sectors";
+      if (!name) return NextResponse.json({ error: "The Google Maps place is missing its name." }, { status: 400 });
+      if (!website) return NextResponse.json({ error: "This Google Maps place has no website listed, so it cannot be verified. Search for its official website, then verify that site." }, { status: 422 });
+      const marine = isMarineIndustry(sector);
+      const industry = marine ? "Marine services" : "Manufacturing";
+      const discovery = await discoverOfficialCompanyContact(website, [name, category, address].filter(Boolean).join(" "), marine ? "marine" : "manufacturing");
+      if (!discovery) return NextResponse.json({ error: "The listed website could not be verified as this company's official site, or it is not a company website." }, { status: 422 });
+      const saved = await saveVerifiedDiscovery(supabase, workspaceId, user.id, { title: name, url: website, content: [category, address].filter(Boolean).join(" · "), score: 0 }, industry, discovery);
+      if (!saved) return NextResponse.json({ error: "Could not save the verified company." }, { status: 500 });
+      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.google_place_verified", entity_type: "company_research", entity_id: saved.id, metadata: { source: "Google Places API (New)", domain: domainOf(website), form_fields: discovery.fields.length, draft_created: !!saved.contactForm } });
+      return NextResponse.json({ result: { ...saved, title: name, url: website, content: [category, address].filter(Boolean).join(" · "), score: 0 } });
+    }
     if (action === "prepare_contact_form") {
       const companyId = clean(body?.companyResearchId, 64);
       const formUrl = publicHttps(body?.formUrl);
