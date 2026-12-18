@@ -1,5 +1,12 @@
 {
   "crons": [
-    { "path": "/api/project-bezos/auto-dispatch", "schedule": "0 9 * * *" }
+    {
+      "path": "/api/project-bezos/auto-dispatch",
+      "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/project-bezos/recover-submissions",
+      "schedule": "*/5 * * * *"
+    }
   ]
 }
