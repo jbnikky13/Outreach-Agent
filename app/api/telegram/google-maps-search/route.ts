@@ -39,7 +39,7 @@ export async function POST(request: Request) {
       headers: {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": apiKey,
-        "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.websiteUri,places.googleMapsUri,places.businessStatus,places.primaryTypeDisplayName,places.types"
+        "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.websiteUri,places.googleMapsUri,places.businessStatus,places.primaryTypeDisplayName,places.types,nextPageToken"
       },
       body: JSON.stringify({
         textQuery: query + " in " + location,

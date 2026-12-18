@@ -53,8 +53,8 @@ export default function GoogleMapsDiscoveryPanel({ onUseCandidate }: { onUseCand
     <div className="tg-panel-head"><h2>Google Maps company discovery</h2><span className="tg-note">Places search · server-side key</span></div>
     <p className="tg-note">Find marine operators, ship chandlers, vessel managers and suppliers worldwide using Google Places. Results are candidates only; Project Bezos still requires official-website verification before a company is treated as a verified lead.</p>
     <div className="tg-form">
-      <label>Company type or name<input value={query} onChange={event => setQuery(event.target.value)} placeholder="e.g. marine logistics companies" onChange={event => { setQuery(event.target.value); setNextPageToken(""); }} /></label>
-      <label>Target location<input value={location} onChange={event => setLocation(event.target.value)} placeholder="e.g. Port Harcourt, Nigeria" onChange={event => { setLocation(event.target.value); setNextPageToken(""); }} /></label>
+      <label>Company type or name<input value={query} onChange={event => { setQuery(event.target.value); setNextPageToken(""); }} placeholder="e.g. marine logistics companies" /></label>
+      <label>Target location<input value={location} onChange={event => { setLocation(event.target.value); setNextPageToken(""); }} placeholder="e.g. Port Harcourt, Nigeria" /></label>
       <button className="tg-primary" type="button" disabled={busy || !query.trim() || !location.trim()} onClick={search}>{busy ? "Searching Google Maps…" : "Search Google Maps"}</button>
     </div>
     {error && <div className="tg-message tg-message-error" role="alert">{error}</div>}
