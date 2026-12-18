@@ -265,6 +265,9 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
     if (selectedForm.method !== "POST") {
       return { status: "manual_required" as const, errorCode: "FORM_METHOD_UNSUPPORTED", message: "Only POST forms are eligible; GET forms are not submitted to avoid placing personal data in URLs." };
     }
+    if (!selectedForm.submitControls.length || !selectedForm.submitControls.some(control => !control.formAction || control.formAction === selectedForm.action)) {
+      return { status: "manual_required" as const, errorCode: "SUBMIT_CONTROL_UNSUPPORTED", message: "The inspected form has no compatible submit control for its approved action." };
+    }
 
     const hints = job.draftSnapshot.fieldHints.filter(field => (field.name || field.id) && field.name !== "__submission__");
     const proposedValues = job.draftSnapshot.proposedValues;
