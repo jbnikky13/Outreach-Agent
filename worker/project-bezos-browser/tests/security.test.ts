@@ -20,6 +20,11 @@ test("CAPTCHA and unsupported fields are routed to manual handling", () => {
   assert.match(detectManualBarrier({ url:"https://supplier.example/contact", fields:[{type:"file",name:"document"}] }) || "", /field type/);
 });
 
+test("site-managed hidden CSRF fields are preserved while interactive controls remain manual", () => {
+  assert.equal(detectManualBarrier({ url: "https://supplier.example/contact", fields: [{ type: "hidden", name: "csrf_token" }] }), null);
+  assert.match(detectManualBarrier({ url: "https://supplier.example/contact", fields: [{ type: "checkbox", name: "privacy_consent", required: true }] }) || "", /field type/);
+});
+
 test("only explicit confirmation evidence counts as submitted", () => {
   assert.equal(classifySubmissionResult({ finalUrl:"https://supplier.example/contact", bodyText:"Thanks, your message has been received" }).status, "submitted");
   assert.equal(classifySubmissionResult({ finalUrl:"https://supplier.example/contact", bodyText:"Contact us" }).status, "attempted");

@@ -2,6 +2,10 @@ export type SubmissionStatus = "submitted" | "attempted" | "failed" | "manual_re
 
 export type FieldHint = {
   name?: string;
+  id?: string;
+  label?: string;
+  placeholder?: string;
+  autocomplete?: string;
   type?: string;
   required?: boolean;
   valueKey?: string;
@@ -62,14 +66,16 @@ export function detectManualBarrier(input: {
   html?: string;
   fields: Array<{ type?: string; name?: string; required?: boolean }>;
 }): string | null {
-  const signal = [input.url, input.title || "", input.bodyText || "", input.html || ""].join(" ").toLowerCase();
+  // Challenge detection is based on the live URL/title/visible text. Scanning all HTML scripts
+  // produces false positives because ordinary sites often load CAPTCHA libraries without a challenge.
+  const signal = [input.url, input.title || "", input.bodyText || ""].join(" ").toLowerCase();
   if (/captcha|recaptcha|hcaptcha|turnstile|verify you are human|security challenge|cf-chl-|cloudflare challenge/.test(signal)) {
     return "CAPTCHA or anti-bot protection detected";
   }
   if (/multi.?factor|one.?time password|verification code|sign in to continue/.test(signal)) {
     return "Authentication or verification is required";
   }
-  if (input.fields.some(field => ["file", "checkbox", "radio", "password", "hidden", "image"].includes((field.type || "").toLowerCase()))) {
+  if (input.fields.some(field => ["file", "checkbox", "radio", "password", "image"].includes((field.type || "").toLowerCase()))) {
     return "The form contains a field type that requires manual review";
   }
   if (/multipart\/form-data/.test(input.html || "")) return "File upload or multipart form is not supported";

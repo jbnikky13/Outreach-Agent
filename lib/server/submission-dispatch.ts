@@ -18,11 +18,11 @@ export function buildSignedWorkerRequest(input: { workerUrl: string; workerSecre
   };
 }
 
-export type WorkerOutcome = { status: "submitted" | "attempted" | "failed" | "manual_required"; errorCode?: string; message?: string; evidence?: Record<string, unknown> };
+export type WorkerOutcome = { status: "submitted" | "attempted" | "failed" | "manual_required" | "captcha_required"; errorCode?: string; message?: string; evidence?: Record<string, unknown>; liveViewUrl?: string };
 
 // Maps the worker's answer to a stored status. Anything unclear stays "attempted" so it is never retried automatically.
 export function interpretWorkerOutcome(httpStatus: number, payload: any): WorkerOutcome {
-  if (["submitted", "attempted", "failed", "manual_required"].includes(payload?.status)) return payload as WorkerOutcome;
+  if (["submitted", "attempted", "failed", "manual_required", "captcha_required"].includes(payload?.status)) return payload as WorkerOutcome;
   if (httpStatus === 409) return { status: "attempted", errorCode: "DUPLICATE_JOB", message: "The worker already claimed this submission; it was not sent again." };
   return { status: "attempted", errorCode: "WORKER_RESPONSE_UNCLEAR", message: "The browser worker response could not be confirmed." };
 }
@@ -35,6 +35,33 @@ export function buildSignedWorkerResultRequest(input: { workerUrl: string; worke
   const signature = createHmac("sha256", input.workerSecret).update(input.timestamp + "." + body).digest("hex");
   return {
     url: new URL("/jobs/result", origin).toString(),
+    headers: { "content-type": "application/json", "x-pb-timestamp": input.timestamp, "x-pb-signature": signature },
+    body
+  };
+}
+
+
+// Resume the same durable Browser Run session after the workspace owner completes a CAPTCHA.
+// The worker verifies this request with the same timestamped HMAC as initial dispatch.
+export function buildSignedWorkerResumeRequest(input: { workerUrl: string; workerSecret: string; job: Record<string, unknown>; timestamp: string }) {
+  const origin = validateWorkerUrl(input.workerUrl);
+  const body = JSON.stringify(input.job);
+  const signature = createHmac("sha256", input.workerSecret).update(input.timestamp + "." + body).digest("hex");
+  return {
+    url: new URL("/jobs/resume", origin).toString(),
+    headers: { "content-type": "application/json", "x-pb-timestamp": input.timestamp, "x-pb-signature": signature },
+    body
+  };
+}
+
+
+// Signed, read-only rendered-browser inspection. It never submits a form.
+export function buildSignedWorkerInspectionRequest(input: { workerUrl: string; workerSecret: string; pageUrl: string; timestamp: string }) {
+  const origin = validateWorkerUrl(input.workerUrl);
+  const body = JSON.stringify({ url: input.pageUrl });
+  const signature = createHmac("sha256", input.workerSecret).update(input.timestamp + "." + body).digest("hex");
+  return {
+    url: new URL("/jobs/inspect", origin).toString(),
     headers: { "content-type": "application/json", "x-pb-timestamp": input.timestamp, "x-pb-signature": signature },
     body
   };

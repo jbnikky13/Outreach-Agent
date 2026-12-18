@@ -24,18 +24,25 @@ function cleanMessage(value: unknown, max = 2000): string | null {
 }
 type SearchResult = { title: string; url: string; content: string; score: number };
 async function ensureContactDraft(supabase: any, workspaceId: string, userId: string, company: { id: string; company_name: string }, formUrl: string) {
-  if (!formUrl) return null;
-  const { data: existing } = await supabase.from("contact_form_tasks").select("id").eq("workspace_id", workspaceId).eq("company_research_id", company.id).eq("form_url", formUrl).maybeSingle();
-  if (existing?.id) return null;
-  const { data: savedProfile } = await supabase.from("company_profiles").select("company_name,contact_person,contact_email,contact_phone,operating_regions,description,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message").eq("workspace_id", workspaceId).maybeSingle();
-  const profile = { businessName: savedProfile?.company_name || "", contactName: savedProfile?.contact_person || "", country: savedProfile?.contact_country || "", streetAddress: savedProfile?.contact_street_address || "", city: savedProfile?.contact_city || "", state: savedProfile?.contact_state || "", zipCode: savedProfile?.contact_zip_code || "", email: savedProfile?.contact_email || "", phone: savedProfile?.contact_phone || "", inquiryMessage: cleanMessage(savedProfile?.default_contact_message) || "", operatingArea: savedProfile?.operating_regions || "", capabilityNotes: savedProfile?.description || "" };
-  const draft = buildMarineContactDraft(company.company_name, profile);
-  const hints = [{field:"Country",valueKey:"country",confidence:profile.country?"high":"low"},{field:"Name",valueKey:"full_name",confidence:profile.contactName?"high":"low"},{field:"Organization",valueKey:"organization",confidence:profile.businessName?"high":"low"},{field:"Street address",valueKey:"street_address",confidence:profile.streetAddress?"high":"low"},{field:"City",valueKey:"city",confidence:profile.city?"high":"low"},{field:"State",valueKey:"state",confidence:profile.state?"high":"low"},{field:"ZIP code",valueKey:"zip_code",confidence:profile.zipCode?"high":"low"},{field:"Email",valueKey:"email",confidence:profile.email?"high":"low"},{field:"Phone",valueKey:"phone",confidence:profile.phone?"high":"low"},{field:"Message / Enquiry",valueKey:"message",confidence:"high"}];
-  const { data } = await supabase.from("contact_form_tasks").insert({workspace_id:workspaceId,company_research_id:company.id,form_url:formUrl,purpose:"Request information about the company procurement or supplier-registration process.",proposed_values:draft.values,field_hints:hints,status:"needs_review",created_by:userId}).select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at").single();
-  if (data) await supabase.from("audit_logs").insert({workspace_id:workspaceId,actor_id:userId,event_type:"project_bezos.contact_form_draft_created",entity_type:"contact_form_task",entity_id:data.id,metadata:{company_research_id:company.id,trigger:"company_saved"}});
-  return data ?? null;
+  const { data: record } = await supabase.from("company_research")
+    .select("website,industry").eq("id", company.id).eq("workspace_id", workspaceId).maybeSingle();
+  const candidateUrl = publicHttps(record?.website || formUrl);
+  if (!candidateUrl) return null;
+  const industry = isMarineIndustry(record?.industry || "") ? "Marine services" : "Manufacturing";
+  const discovered = await discoverOfficialCompanyContact(candidateUrl, company.company_name, industry === "Marine services" ? "marine" : "manufacturing");
+  if (!discovered?.contactUrl || !discovered.fields.length) return null;
+  const saved = await saveVerifiedDiscovery(
+    supabase, workspaceId, userId,
+    { title: company.company_name, url: candidateUrl, content: "Official company website re-inspected for its live contact form.", score: 0 },
+    industry, discovered
+  );
+  if (saved?.contactForm) return saved.contactForm;
+  const { data: existing } = await supabase.from("contact_form_tasks")
+    .select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at")
+    .eq("workspace_id", workspaceId).eq("company_research_id", company.id)
+    .eq("form_url", discovered.contactUrl).maybeSingle();
+  return existing ?? null;
 }
-
 async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId: string, result: SearchResult, industry: string, discovered: Awaited<ReturnType<typeof discoverOfficialCompanyContact>>) {
   if (!discovered) return null;
   const domain = domainOf(discovered.officialWebsite);
@@ -70,7 +77,8 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
       const generic = genericDraft.values;
       const values: Record<string,string> = {};
       const hints = discovered.fields.map(field => {
-        const key = (field.name + " " + field.label).toLowerCase();
+        const fieldKey = field.name || field.id || "";
+        const key = (field.name + " " + field.id + " " + field.label + " " + (field.placeholder || "") + " " + (field.autocomplete || "")).toLowerCase();
         let value = "";
         if (/e.?mail/.test(key)) value = facts.email;
         else if (/phone|mobile|telephone/.test(key)) value = facts.phone;
@@ -85,8 +93,8 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
         else if (/subject|title/.test(key)) value = genericDraft.subject;
         else if (/message|enquir|comment|description/.test(key)) value = generic.message;
         else if (/location|region/.test(key)) value = facts.operatingArea;
-        values[field.name] = value || (field.required ? "[REVIEW AND COMPLETE THIS REQUIRED FIELD]" : "");
-        return { field: field.label, valueKey: field.name, name: field.name, type: field.type, required: field.required, options: field.options || [], confidence: value ? "high" : "low" };
+        values[fieldKey] = value || (field.required ? "[REVIEW AND COMPLETE THIS REQUIRED FIELD]" : "");
+        return { field: field.label, valueKey: fieldKey, name: field.name, id: field.id || "", type: field.type, required: field.required, options: field.options || [], confidence: value ? "high" : "low" };
       });
       hints.push({ field: "__submission__", valueKey: "__submission__", confidence: "high", formAction: discovered.formAction, method: discovered.method, submissionMode: discovered.submissionMode, reason: discovered.reason } as any);
       const created = await supabase.from("contact_form_tasks").insert({
@@ -206,64 +214,26 @@ export async function POST(request: Request) {
       const formUrl = publicHttps(body?.formUrl);
       const purpose = clean(body?.purpose, 1000);
       if (!/^[0-9a-f-]{36}$/i.test(companyId) || !formUrl || !purpose) {
-        return NextResponse.json({ error: "Select a saved company, enter its verified HTTPS contact form URL, and provide the outreach purpose." }, { status: 400 });
+        return NextResponse.json({ error: "Select a saved company, provide its official HTTPS website or contact page, and describe the inquiry." }, { status: 400 });
       }
       const { data: company } = await supabase.from("company_research")
-        .select("id,company_name").eq("id", companyId).eq("workspace_id", workspaceId).maybeSingle();
+        .select("id,company_name,website,industry").eq("id", companyId).eq("workspace_id", workspaceId).maybeSingle();
       if (!company) return NextResponse.json({ error: "That company is not in your workspace prospect list." }, { status: 404 });
-      const rawValues = body?.proposedValues && typeof body.proposedValues === "object" && !Array.isArray(body.proposedValues) ? body.proposedValues : {};
-      const proposedValues = Object.fromEntries(Object.entries(rawValues).slice(0, 30).map(([key, value]) => [
-        clean(key, 80), clean(value, 5000) ?? ""
-      ]).filter(([key]) => key));
-      const fieldHints = Array.isArray(body?.fieldHints) ? body.fieldHints.slice(0, 30).map((item: any) => ({
-        field: clean(item?.field, 120), valueKey: clean(item?.valueKey, 80), confidence: item?.confidence === "high" || item?.confidence === "medium" ? item.confidence : "low"
-      })).filter((item: any) => item.field && item.valueKey) : [];
-      const { data, error } = await supabase.from("contact_form_tasks").insert({
-        workspace_id: workspaceId, company_research_id: companyId, form_url: formUrl,
-        purpose, proposed_values: proposedValues, field_hints: fieldHints,
-        status: "needs_review", created_by: user.id
-      }).select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at").single();
-      if (error || !data) {
-        console.error("Project Bezos contact form draft save failed", error);
-        return NextResponse.json({ error: "Could not save the contact-form draft." }, { status: 500 });
-      }
-      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.contact_form_draft_created", entity_type: "contact_form_task", entity_id: data.id, metadata: { company_research_id: companyId } });
-      return NextResponse.json({ contactForm: data });
-    }
-    if (action === "save_company") {
-      const name = clean(body?.companyName, 240);
-      const website = publicHttps(body?.website);
-      const sourceUrl = publicHttps(body?.sourceUrl);
-      if (!name || !sourceUrl) return NextResponse.json({ error: "A company name and public HTTPS source URL are required." }, { status: 400 });
-      const domain = domainOf(website || sourceUrl);
-      const lookup = supabase.from("company_research").select("id").eq("workspace_id", workspaceId);
-      const { data: existing } = website
-        ? await lookup.eq("normalized_domain", domain).maybeSingle()
-        : await lookup.contains("source_urls", [sourceUrl]).maybeSingle();
-      if (existing?.id) {
-        const formUrl = publicHttps(body?.contactPageUrl);
-        if (formUrl) {
-          await supabase.from("company_research").update({contact_page_url:formUrl,contact_channels:{procurement_page:formUrl},updated_at:new Date().toISOString()}).eq("id",existing.id).eq("workspace_id",workspaceId);
-          const {data:savedCompany}=await supabase.from("company_research").select("id,company_name").eq("id",existing.id).eq("workspace_id",workspaceId).single();
-          const contactForm=savedCompany?await ensureContactDraft(supabase,workspaceId,user.id,savedCompany,formUrl):null;
-          return NextResponse.json({company:existing,alreadySaved:true,contactForm});
-        }
-        return NextResponse.json({company:existing,alreadySaved:true,contactForm:null});
-      }
-      const { data, error } = await supabase.from("company_research").insert({
-        workspace_id: workspaceId, company_name: name, website: website || null,
-        normalized_domain: domain || null, industry: clean(body?.industry, 180) || "Manufacturing",
-        headquarters: clean(body?.location, 180) || null, description: clean(body?.summary, 5000) || null,
-        contact_page_url: publicHttps(body?.contactPageUrl),
-        source_urls: [sourceUrl], research_query: clean(body?.query, 1000) || null,
-        contact_channels: { procurement_page: publicHttps(body?.contactPageUrl) || null },
-        research_status: "needs_review", last_discovered_at: new Date().toISOString(), created_by: user.id
-      }).select("id,company_name,website,industry,headquarters,description,source_urls,research_status").single();
-      if (error || !data) return NextResponse.json({ error: "Could not save this company prospect." }, { status: 500 });
-      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.marine_company_saved", entity_type: "company_research", entity_id: data.id, metadata: { domain } });
-      const formUrl = publicHttps(body?.contactPageUrl);
-      const contactForm = formUrl ? await ensureContactDraft(supabase, workspaceId, user.id, data, formUrl) : null;
-      return NextResponse.json({ company: data, alreadySaved: false, contactForm });
+      const contactForm = await ensureContactDraft(supabase, workspaceId, user.id, company, formUrl);
+      if (!contactForm) return NextResponse.json({
+        error: "No inspectable official contact form was found. This company cannot be submitted automatically yet; no manual submission is requested."
+      }, { status: 422 });
+      await supabase.from("contact_form_tasks").update({ purpose, updated_at: new Date().toISOString() })
+        .eq("id", contactForm.id).eq("workspace_id", workspaceId);
+      const { data: updated } = await supabase.from("contact_form_tasks")
+        .select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at")
+        .eq("id", contactForm.id).eq("workspace_id", workspaceId).maybeSingle();
+      await supabase.from("audit_logs").insert({
+        workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.contact_form_draft_created",
+        entity_type: "contact_form_task", entity_id: contactForm.id,
+        metadata: { company_research_id: companyId, source: "rendered_official_form_inspection" }
+      });
+      return NextResponse.json({ contactForm: updated || contactForm });
     }
     if (action === "save_contract") {
       const companyName = clean(body?.companyName, 240);
@@ -316,7 +286,18 @@ export async function PATCH(request: Request) {
       const direct = officialVerified && !!company?.website && new URL(task.form_url).origin === new URL(company.website).origin && submissionHint.submissionMode === "direct" &&
         submissionHint.method === "POST" && !!formActionUrl &&
         new URL(formActionUrl).origin === new URL(task.form_url).origin &&
-        hints.some((item: any) => item?.name && item.name !== "__submission__" && item?.type);
+        hints.some((item: any) => (item?.name || item?.id) && item.name !== "__submission__" && item?.type);
+      const missingRequired = hints.filter((item: any) => item?.field !== "__submission__" && item?.required === true)
+        .filter((item: any) => {
+          const key = item?.valueKey || item?.name || item?.id;
+          const value = key ? proposedValues[key] : "";
+          return typeof value !== "string" || !value.trim() || /^\[REVIEW/i.test(value);
+        });
+      if (direct && missingRequired.length) {
+        return NextResponse.json({
+          error: "Complete the required contact-form fields before requesting approval: " + missingRequired.map((item: any) => item.field || item.name || item.id).slice(0, 6).join(", ")
+        }, { status: 422 });
+      }
       const snapshot = {
         companyName: clean(company?.company_name,240) || "Company",
         formUrl: task.form_url,
@@ -361,7 +342,7 @@ export async function PATCH(request: Request) {
       if (!token) return NextResponse.json({ error: "Telegram bot delivery is not configured." }, { status: 503 });
       const valuesText = Object.entries(proposedValues).map(([key,value]) => key + ": " + (value || "(blank)")).join("\n");
       const chunks: string[] = [];
-      let remaining = "PROJECT BEZOS · " + (direct ? "READY FOR APPROVAL" : "MANUAL SUBMISSION REQUIRED") +
+      let remaining = "PROJECT BEZOS · " + (direct ? "READY FOR APPROVAL" : "AUTOMATION NOT SUPPORTED") +
         "\nCompany: " + snapshot.companyName + "\nOfficial form: " + task.form_url +
         "\n\nAPPROVED DRAFT CONTENT\n" + valuesText;
       while (remaining.length > 3200) { chunks.push(remaining.slice(0,3200)); remaining = remaining.slice(3200); }
@@ -369,7 +350,7 @@ export async function PATCH(request: Request) {
       for (let index=0; index<chunks.length; index++) {
         const final = index === chunks.length-1;
         const message = (chunks.length > 1 ? "DRAFT DETAILS " + (index+1) + "/" + chunks.length + "\n" : "") + chunks[index] +
-          (final ? (direct ? "\n\nApprove & Submit authorizes this exact draft to this exact form. Editing it invalidates approval. A CAPTCHA or unsupported form stops for manual handling." : "\n\nNo automatic submission is available for this form. Use the official form manually; this record is retained as MANUAL REQUIRED.") : "");
+          (final ? (direct ? "\n\nApprove & Submit authorizes this exact draft to this exact form. Editing it invalidates approval. A CAPTCHA pauses the same browser session for Live View verification and /resume; unsupported forms are blocked without manual submission." : "\n\nThis form is not compatible with automatic submission. No submission was made, and you will not be asked to submit it manually.") : "");
         const response = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
           method:"POST", headers:{"content-type":"application/json"},
           body:JSON.stringify({chat_id:account.telegram_chat_id,text:message,disable_web_page_preview:true,
@@ -379,8 +360,8 @@ export async function PATCH(request: Request) {
         const result = await response.json().catch(()=>({}));
         if (!response.ok || result?.ok !== true) return NextResponse.json({ error:"Telegram could not deliver the review message." }, { status:502 });
       }
-      await supabase.from("audit_logs").insert({workspace_id:workspaceId,actor_id:user.id,event_type:"project_bezos.form_submission_review_requested",entity_type:"company_form_submission",entity_id:submission.id,metadata:{draft_sha256:draftSha256,submission_mode:direct?"direct":"manual",channel:"telegram"}});
-      return NextResponse.json({ submission:{id:submission.id,status:submission.status,draftSha256}, message:direct?"Sent the exact draft to Telegram for approval.":"Sent the manual-action notice to Telegram." });
+      await supabase.from("audit_logs").insert({workspace_id:workspaceId,actor_id:user.id,event_type:"project_bezos.form_submission_review_requested",entity_type:"company_form_submission",entity_id:submission.id,metadata:{draft_sha256:draftSha256,submission_mode:direct?"direct":"unsupported",channel:"telegram"}});
+      return NextResponse.json({ submission:{id:submission.id,status:submission.status,draftSha256}, message:direct?"Sent the exact draft to Telegram for approval.":"This form is not eligible for automatic submission; no manual action was requested." });
     }
     if (body?.action === "update_contact_form") {
       const formId = clean(body?.id, 64);

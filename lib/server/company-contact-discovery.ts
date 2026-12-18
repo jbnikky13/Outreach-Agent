@@ -1,8 +1,9 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { cleanMarineText, isNonCompanyResult, marineDomainOf, marinePublicHttpsUrl } from "./marine-discovery";
+import { buildSignedWorkerInspectionRequest } from "./submission-dispatch";
 
-export type DiscoveredField = { name: string; label: string; type: string; required: boolean; options?: string[] };
+export type DiscoveredField = { name: string; id?: string; label: string; type: string; required: boolean; placeholder?: string; autocomplete?: string; disabled?: boolean; readOnly?: boolean; options?: string[] };
 export type DiscoveredContact = {
   officialWebsite: string;
   companyName: string;
@@ -88,11 +89,14 @@ function discoverLinks(html: string, pageUrl: string, origin: string): string[] 
 }
 function escapeRegExp(value: string): string { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
+  const candidates: Array<{ action: string; method: "GET" | "POST"; fields: DiscoveredField[]; manualReason: string | null; score: number }> = [];
   for (const match of html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)) {
     const block = match[0], open = block.match(/^<form\b[^>]*>/i)?.[0] || "";
     const action = resolvePublic(attr(open, "action") || pageUrl, pageUrl);
     if (!action || new URL(action).origin !== new URL(pageUrl).origin) continue;
     const method = attr(open, "method").toUpperCase() === "POST" ? "POST" as const : "GET" as const;
+    const context = (attr(open, "id") + " " + attr(open, "name") + " " + attr(open, "class") + " " + attr(open, "aria-label") + " " + action).toLowerCase();
+    if (/newsletter|subscribe|search.?form|login|sign.?in|register|account.?form/.test(context)) continue;
     const fields: DiscoveredField[] = [];
     for (const item of block.matchAll(/<(input|textarea|select)\b[^>]*>(?:([\s\S]*?)<\/\1>)?/gi)) {
       const tag = item[0], kind = item[1].toLowerCase();
@@ -100,20 +104,88 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
       const name = attr(tag, "name");
       if (!name || ["hidden","submit","button","reset"].includes(type)) continue;
       const id = attr(tag, "id");
-      const labelMatch = id ? block.match(new RegExp("<label\\b[^>]*for=[\"']" + escapeRegExp(id) + "[\"'][^>]*>([\\s\\S]*?)<\\/label>", "i")) : null;
-      const label = cleanMarineText(stripTags(labelMatch?.[1] || attr(tag, "aria-label") || attr(tag, "placeholder") || name.replace(/[_-]/g, " ")), 120);
+      const labelMatch = id ? [...block.matchAll(/<label\b[^>]*>[\s\S]*?<\/label>/gi)].find(label => {
+        const openLabel = label[0].match(/^<label\b[^>]*>/i)?.[0] || "";
+        return attr(openLabel, "for") === id;
+      }) : null;
+      const label = cleanMarineText(stripTags(labelMatch?.[0] || attr(tag, "aria-label") || attr(tag, "placeholder") || name.replace(/[_-]/g, " ")), 120);
       const options = kind === "select" ? [...(item[2] || "").matchAll(/<option\b[^>]*>([\s\S]*?)<\/option>/gi)].map(option => stripTags(option[1])).filter(Boolean).slice(0, 30) : undefined;
-      fields.push({ name, label, type, required: /\brequired\b/i.test(tag), ...(options?.length ? { options } : {}) });
+      fields.push({ name, id: id || undefined, label, type, required: /\brequired\b/i.test(tag), placeholder: attr(tag, "placeholder") || undefined, autocomplete: attr(tag, "autocomplete") || undefined, disabled: /\bdisabled\b/i.test(tag), readOnly: /\breadonly\b/i.test(tag), ...(options?.length ? { options } : {}) });
     }
     if (!fields.length) continue;
-    const antiBot = /captcha|recaptcha|hcaptcha|turnstile|cloudflare challenge|data-sitekey|grecaptcha|__next|react|vue|angular/i.test(block + html.slice(0, 12000));
-    const hiddenVerification = /<input\b[^>]*type=["']hidden["']/i.test(block);
-    const unsupported = fields.some(field => !["text","email","tel","url","number","textarea","select"].includes(field.type));
+    const antiBotMarkup = /<(?:iframe|div|section)\b[^>]*(?:captcha|recaptcha|hcaptcha|turnstile|cf-challenge)|verify you are human|complete the captcha/i.test(block + html.slice(0, 50000));
+    const supportedTypes = ["text","email","tel","url","number","search","date","datetime-local","month","time","textarea","select"];
+    const unsupported = fields.some(field => !supportedTypes.includes(field.type) || (field.required && (field.disabled || field.readOnly)));
     const multipart = /enctype=["']multipart\/form-data["']/i.test(open);
-    return { action, method, fields: fields.slice(0, 40), manualReason: antiBot ? "CAPTCHA, anti-bot or dynamic form behaviour detected" : hiddenVerification ? "Hidden verification or session fields are required" : multipart || unsupported ? "Unsupported form field or upload requirements detected" : null };
+    const reason = method !== "POST" ? "Form uses GET; personal information must not be placed in a URL."
+      : multipart || unsupported ? "This form includes an unsupported upload or interactive field."
+      : null;
+    const fieldText = fields.map(field => field.label + " " + field.name).join(" ").toLowerCase();
+    const relevant = ["email","message","contact","name","company","organisation","organization","phone","address","subject","inquiry","enquiry","supplier","procurement"].filter(term => fieldText.includes(term)).length;
+    const score = fields.length + relevant * 5 + (method === "POST" ? 4 : 0) + (antiBotMarkup ? 1 : 0);
+    candidates.push({ action, method, fields: fields.slice(0, 40), manualReason: reason, score });
   }
-  return null;
+  candidates.sort((a, b) => b.score - a.score);
+  const selected = candidates[0];
+  if (!selected) return null;
+  return {
+    action: selected.action, method: selected.method, fields: selected.fields,
+    manualReason: selected.manualReason,
+    captchaHandoffExpected: /<(?:iframe|div|section)\b[^>]*(?:captcha|recaptcha|hcaptcha|turnstile|cf-challenge)|verify you are human|complete the captcha/i.test(html.slice(0, 50000))
+  };
 }
+async function inspectRenderedOfficialForm(pageUrl: string): Promise<{
+  action: string; method: "GET" | "POST"; fields: DiscoveredField[]; manualReason: string | null;
+} | null> {
+  const workerUrl = process.env.PROJECT_BEZOS_WORKER_URL?.trim();
+  const workerSecret = process.env.PROJECT_BEZOS_WORKER_SECRET?.trim();
+  if (!workerUrl || !workerSecret) return null;
+  try {
+    const signed = buildSignedWorkerInspectionRequest({ workerUrl, workerSecret, pageUrl, timestamp: String(Date.now()) });
+    const response = await fetch(signed.url, {
+      method: "POST", headers: signed.headers, body: signed.body,
+      cache: "no-store", signal: AbortSignal.timeout(13000)
+    });
+    if (!response.ok) return null;
+    const payload = await response.json() as any;
+    if (payload?.status !== "inspected" || !Array.isArray(payload.forms)) return null;
+    const origin = new URL(pageUrl).origin;
+    const candidates = payload.forms.filter((form: any) => {
+      try {
+        if (!form?.action || new URL(form.action).origin !== origin || !Array.isArray(form.fields) || !form.fields.length) return false;
+        const context = [form.id, form.name, form.context, form.action].join(" ").toLowerCase();
+        return !/newsletter|subscribe|search.?form|login|sign.?in|register|account.?form/.test(context);
+      } catch { return false; }
+    }).map((form: any) => {
+      const fields: DiscoveredField[] = form.fields.filter((field: any) => field?.name || field?.id).slice(0, 40).map((field: any) => ({
+        name: cleanMarineText(field?.name || "", 120), id: cleanMarineText(field?.id || "", 120) || undefined,
+        label: cleanMarineText(field?.label || field?.placeholder || field?.name || field?.id || "Form field", 120),
+        type: cleanMarineText(field?.type || "text", 40).toLowerCase(),
+        required: field?.required === true, placeholder: cleanMarineText(field?.placeholder || "", 120) || undefined,
+        autocomplete: cleanMarineText(field?.autocomplete || "", 80) || undefined,
+        disabled: field?.disabled === true, readOnly: field?.readOnly === true,
+        options: Array.isArray(field?.options) ? field.options.map((option: any) => cleanMarineText(option?.value || option?.label || "", 120)).filter(Boolean).slice(0, 30) : undefined
+      }));
+      const method = String(form.method || "GET").toUpperCase() === "POST" ? "POST" as const : "GET" as const;
+      const supported = ["text","email","tel","url","number","search","date","datetime-local","month","time","textarea","select"];
+      const unsupported = form.fields.some((field: any) => field?.required === true && !field?.name) || fields.some(field => !supported.includes(field.type) || field.disabled || field.readOnly);
+      const multipart = /multipart\/form-data/i.test(String(form.enctype || ""));
+      const submitControls = Array.isArray(form.submitControls) ? form.submitControls : [];
+      const hasCompatibleSubmit = submitControls.some((control: any) => !control?.formAction || control.formAction === form.action);
+      const manualReason = method !== "POST" ? "Form uses GET; personal information must not be placed in a URL."
+        : multipart || unsupported ? "This form includes an unsupported upload, disabled, read-only, or interactive field."
+        : !hasCompatibleSubmit ? "No compatible submit control was detected on the live form."
+        : null;
+      const fieldText = fields.map(field => field.label + " " + field.name + " " + (field.id || "")).join(" ").toLowerCase();
+      const relevant = ["email","message","contact","name","company","organisation","organization","phone","address","subject","inquiry","enquiry","supplier","procurement"].filter(term => fieldText.includes(term)).length;
+      return { action: String(form.action), method, fields, manualReason, score: fields.length + relevant * 5 + (method === "POST" ? 4 : 0) };
+    });
+    candidates.sort((a: any, b: any) => b.score - a.score);
+    const best = candidates[0];
+    return best ? { action: best.action, method: best.method, fields: best.fields, manualReason: best.manualReason } : null;
+  } catch { return null; }
+}
+
 export async function discoverOfficialCompanyContact(candidateUrl: string, searchTitle: string, industry: "manufacturing" | "marine" = "manufacturing"): Promise<DiscoveredContact | null> {
   const candidate = marinePublicHttpsUrl(candidateUrl);
   if (!candidate || DIRECTORY_HOST.test(marineDomainOf(candidate)) || ARTICLE_TITLE.test(searchTitle) || isNonCompanyResult({ title: "", url: candidate })) return null;
@@ -131,14 +203,28 @@ export async function discoverOfficialCompanyContact(candidateUrl: string, searc
     if (!domainNameMatch && !organizationSchema) return null;
     const links = discoverLinks(home.html, home.url, origin);
     const pages = [home, ...(await Promise.all(links.slice(0, 5).map(url => safeFetch(url).catch(() => null)))).filter((item): item is NonNullable<typeof item> => !!item)];
+    let fallbackStatic: { pageUrl: string; form: NonNullable<ReturnType<typeof inspectOfficialHtmlForm>> } | null = null;
     for (const page of pages) {
-      const form = inspectOfficialHtmlForm(page.html, page.url);
-      if (!form) continue;
-      const reason = form.manualReason || (form.method !== "POST" ? "Form does not use POST submission" : null);
-      return { officialWebsite: origin, companyName, contactUrl: page.url, formAction: form.action, method: form.method, fields: form.fields,
-        submissionMode: reason ? "manual" : "direct", reason: reason || "Static same-origin HTTPS POST form inspected; your explicit confirmation is still required." };
+      const staticForm = inspectOfficialHtmlForm(page.html, page.url);
+      if (!staticForm) continue;
+      if (!staticForm.manualReason) {
+        return { officialWebsite: origin, companyName, contactUrl: page.url, formAction: staticForm.action, method: staticForm.method, fields: staticForm.fields,
+          submissionMode: "direct", reason: "Same-origin HTTPS POST form inspected; CAPTCHA challenges are handed to the human operator and then resumed." };
+      }
+      if (!fallbackStatic) fallbackStatic = { pageUrl: page.url, form: staticForm };
+    }
+    const dynamicPage = pages.length > 1 ? pages[1] : pages[0];
+    const renderedForm = dynamicPage ? await inspectRenderedOfficialForm(dynamicPage.url) : null;
+    if (renderedForm) {
+      const reason = renderedForm.manualReason || (renderedForm.method !== "POST" ? "Form does not use POST submission" : null);
+      return { officialWebsite: origin, companyName, contactUrl: dynamicPage.url, formAction: renderedForm.action, method: renderedForm.method, fields: renderedForm.fields,
+        submissionMode: reason ? "manual" : "direct", reason: reason || "Rendered same-origin HTTPS POST form inspected; CAPTCHA challenges are handed to the human operator and then resumed." };
+    }
+    if (fallbackStatic) {
+      return { officialWebsite: origin, companyName, contactUrl: fallbackStatic.pageUrl, formAction: fallbackStatic.form.action, method: fallbackStatic.form.method, fields: fallbackStatic.form.fields,
+        submissionMode: "manual", reason: fallbackStatic.form.manualReason || "The official form requires an unsupported interaction." };
     }
     return { officialWebsite: origin, companyName, contactUrl: links[0] || null, formAction: null, method: null, fields: [],
-      submissionMode: links.length ? "manual" : "no_form", reason: links.length ? "Official contact page found, but no compatible static HTML form was detected." : "No public contact or supplier form was found." };
+      submissionMode: links.length ? "manual" : "no_form", reason: links.length ? "Official contact page found, but no compatible form was detected after rendered inspection." : "No public contact or supplier form was found." };
   } catch { return null; }
 }

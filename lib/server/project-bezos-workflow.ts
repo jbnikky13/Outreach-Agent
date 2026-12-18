@@ -12,6 +12,9 @@ export function checkpointForWorkerOutcome(outcome: WorkerOutcome): {
   if (outcome.status === "submitted") {
     return { stage: "submission_confirmation", status: "waiting_for_human", pendingReason: "The browser reported a submission but supplied no verifiable confirmation evidence. Check the company website before marking it complete." };
   }
+  if (outcome.status === "captcha_required") {
+    return { stage: "awaiting_human_intervention", status: "waiting_for_human", pendingReason: "Complete the CAPTCHA in the secure Live View, then use the Telegram Resume action. The bot will continue the same approved submission." };
+  }
   if (outcome.status === "manual_required") {
     return { stage: "awaiting_human_intervention", status: "waiting_for_human", pendingReason: outcome.message || outcome.errorCode || "The website requires a manual step." };
   }
