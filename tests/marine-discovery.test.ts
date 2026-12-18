@@ -143,3 +143,16 @@ test("non-company pages are rejected: articles, social, encyclopedia, news and d
   assert.equal(isNonCompanyResult({ title: "Al Marine Services", url: "https://almarine.ae/contact" }), false);
   assert.equal(isNonCompanyResult({ title: "Gulf Ship Chandlers LLC", url: "https://gulfshipchandlers.ae/" }), false);
 });
+
+test("escaped HTML from scraped pages is converted to readable text", async () => {
+  const { cleanMarineText: clean } = await import("../lib/server/marine-discovery");
+  const escaped = '&lt;div class="elementor-widget-container"&gt;&lt;p&gt;&lt;span&gt;JAK Maritime&lt;/span&gt; is a marine company &amp; supplier.&lt;/p&gt;&lt;/div&gt;';
+  assert.equal(clean(escaped), 'JAK Maritime is a marine company & supplier.');
+  assert.equal(clean("<script>alert(1)</script>Ship &amp; chandler&nbsp;Dubai"), "Ship & chandler Dubai");
+});
+
+test("complaint, FAQ and policy pages are not treated as companies", () => {
+  assert.equal(isNonCompanyResult({ title: "What happens after you submit a complaint?", url: "https://www.adportsgroup.com/contact-us/" }), true);
+  assert.equal(isNonCompanyResult({ title: "FAQs for suppliers", url: "https://example-marine.ae/faq" }), true);
+  assert.equal(isNonCompanyResult({ title: "Privacy policy", url: "https://example-marine.ae/privacy-policy" }), true);
+});
