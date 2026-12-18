@@ -151,6 +151,46 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const action = clean(body?.action, 40);
+    if (action === "verify_google_place") {
+      const companyName = clean(body?.companyName, 180);
+      const address = clean(body?.address, 300);
+      const category = clean(body?.category, 120);
+      const mapsUrl = clean(body?.mapsUrl, 1000);
+      const website = publicHttps(body?.website);
+      const service = clean(body?.service, 180) || "Marine services: All marine services";
+      if (!companyName || !address || !mapsUrl || !/^https:\/\/(www\\.)?google\\.[a-z.]+\/maps/i.test(mapsUrl)) {
+        return NextResponse.json({ error: "The Google Maps candidate is incomplete or its Maps URL is invalid." }, { status: 400 });
+      }
+      const marine = isMarineIndustry(service + " " + category);
+      const industry = marine ? "Marine services" : "Manufacturing";
+      const candidateResults: SearchResult[] = website
+        ? [{ title: companyName + " — " + category, url: website, content: "Google Places candidate. Address: " + address + ". Google Maps listing: " + mapsUrl, score: 1 }]
+        : await tavilySearch(companyName + " " + address + " official company website " + category);
+      const candidates = filterIndividualCompanyResults(candidateResults).slice(0, 8);
+      for (const result of candidates) {
+        const discovery = await discoverOfficialCompanyContact(result.url, companyName + " " + category + " " + address + " " + result.title + " " + result.content, marine ? "marine" : "manufacturing");
+        if (!discovery) continue;
+        const saved = await saveVerifiedDiscovery(supabase, workspaceId, user.id, result, industry, discovery);
+        if (!saved) continue;
+        await supabase.from("audit_logs").insert({
+          workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.google_places_candidate_verified",
+          entity_type: "company_research", entity_id: saved.id,
+          metadata: { google_place_name: companyName, address, maps_url: mapsUrl, official_website: saved.website, industry }
+        });
+        return NextResponse.json({
+          verified: true, company: saved,
+          note: saved.contactForm
+            ? "Official company website verified and a separate editable contact-form draft was created."
+            : "Official company website verified. No compatible public contact form was found; review the contact page manually."
+        });
+      }
+      return NextResponse.json({
+        verified: false,
+        error: website
+          ? "The listed website could not be verified as this company's official website. The candidate remains unverified and was not saved."
+          : "No official website could be confidently matched to this Google Maps candidate. It remains unverified and was not saved."
+      }, { status: 422 });
+    }
     if (action === "search") {
       const mode = body?.mode === "contracts" ? "contracts" : "companies";
       const service = clean(body?.service, 180) || "All manufacturing sectors";

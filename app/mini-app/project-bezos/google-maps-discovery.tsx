@@ -14,9 +14,9 @@ type Place = {
   category: string;
 };
 
-export default function GoogleMapsDiscoveryPanel({ onUseCandidate }: { onUseCandidate: (name: string, address: string) => void }) {
-  const [query, setQuery] = useState("manufacturing companies");
-  const [location, setLocation] = useState("Nigeria");
+export default function GoogleMapsDiscoveryPanel({ onUseCandidate }: { onUseCandidate: (place: Place) => void }) {
+  const [query, setQuery] = useState("marine service companies");
+  const [location, setLocation] = useState("UAE, Saudi Arabia, Qatar, Singapore and the Netherlands");
   const [places, setPlaces] = useState<Place[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -46,7 +46,7 @@ export default function GoogleMapsDiscoveryPanel({ onUseCandidate }: { onUseCand
 
   return <section className="tg-panel">
     <div className="tg-panel-head"><h2>Google Maps company discovery</h2><span className="tg-note">Places search · server-side key</span></div>
-    <p className="tg-note">Find nearby manufacturers, marine operators and suppliers using Google Maps. Results are candidates only; Project Bezos still requires official-website verification before a company is treated as a verified lead.</p>
+    <p className="tg-note">Find marine operators, ship chandlers, vessel managers and suppliers worldwide using Google Places. Results are candidates only; Project Bezos still requires official-website verification before a company is treated as a verified lead.</p>
     <div className="tg-form">
       <label>Company type or name<input value={query} onChange={event => setQuery(event.target.value)} placeholder="e.g. marine logistics companies" /></label>
       <label>Target location<input value={location} onChange={event => setLocation(event.target.value)} placeholder="e.g. Port Harcourt, Nigeria" /></label>
@@ -62,7 +62,7 @@ export default function GoogleMapsDiscoveryPanel({ onUseCandidate }: { onUseCand
         <div className="tg-actions">
           <a className="tg-small-action" href={place.mapsUrl} target="_blank" rel="noreferrer">View on Google Maps</a>
           {place.website && <a className="tg-small-action" href={place.website} target="_blank" rel="noreferrer">Official website candidate</a>}
-          <button className="tg-small-action" type="button" onClick={() => onUseCandidate(place.name, place.address)}>Use in verified company search</button>
+          <button className="tg-small-action" type="button" onClick={() => onUseCandidate(place)}>Verify and add company</button>
         </div>
       </article>)}
     </div>}

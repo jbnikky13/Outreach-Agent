@@ -19,9 +19,9 @@ const statusLabel = (value:string) => value.replace(/_/g," ").replace(/\\b\\w/g,
 
 export default function ProjectBezosPage() {
   const [mode,setMode] = useState<"companies"|"contracts">("companies");
-  const [service,setService] = useState("All manufacturing sectors");
-  const [location,setLocation] = useState("Nigeria and West Africa");
-  const [keywords,setKeywords] = useState("manufacturer, factory, procurement, supplier registration");
+  const [service,setService] = useState("Marine services: All marine services");
+  const [location,setLocation] = useState("UAE, Saudi Arabia, Qatar, Singapore and the Netherlands");
+  const [keywords,setKeywords] = useState("ship chandlers, offshore marine companies, vessel operators, ship management, marine procurement");
   const [results,setResults] = useState<SearchResult[]>([]);
   const [selectedCompanyId,setSelectedCompanyId] = useState("");
   const [companies,setCompanies] = useState<Company[]>([]);
@@ -246,12 +246,18 @@ export default function ProjectBezosPage() {
       </div>
     </section>
 
-    <GoogleMapsDiscoveryPanel onUseCandidate={(name, address) => {
-      setMode("companies");
-      setKeywords(name);
-      setLocation(address);
-      setResults([]);
-      setNotice("Google Maps candidate selected. Run the verified company search below to inspect its official website before saving it.");
+    <GoogleMapsDiscoveryPanel onUseCandidate={async (place) => {
+      setBusy("google-place"); setError(""); setNotice(""); setMode("companies");
+      try {
+        const response = await fetch("/api/telegram/marine-opportunities", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "verify_google_place", companyName: place.name, address: place.address, website: place.website, mapsUrl: place.mapsUrl, category: place.category, service })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not verify this Google Maps company.");
+        await load(); setNotice(data.note || "Google Maps company verified and added to your workspace.");
+      } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not verify this Google Maps company."); }
+      finally { setBusy(""); }
     }} />
     <RegistryDiscoveryPanel sector={service} location={location} />
 
