@@ -26,10 +26,14 @@ async function verifySignature(secret: string, timestamp: string, body: string, 
   return expected.length === signature.length && [...expected].reduce((acc, char, i) => acc | (char.charCodeAt(0) ^ signature[i].charCodeAt(0)), 0) === 0;
 }
 
-async function runApprovedSubmission(env: Env, job: ApprovedJob) {
-  const browser = await puppeteer.launch(env.BROWSER);
+async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSessionId?: string, resumePhase: "before_submit" | "after_submit" = "before_submit") {
+  const browser = existingSessionId
+    ? await puppeteer.connect(env.BROWSER, existingSessionId)
+    : await puppeteer.launch(env.BROWSER, { keep_alive: 600000 });
+  let preserveBrowser = false;
   try {
-    const page = await browser.newPage();
+    const existingPages = existingSessionId ? await browser.pages() : [];
+    const page = existingPages.find(candidate => candidate.url().startsWith(job.formUrl)) || existingPages[0] || await browser.newPage();
     page.setDefaultNavigationTimeout(25_000);
     page.setDefaultTimeout(8_000);
     const origin = new URL(job.formUrl).origin;
@@ -42,11 +46,30 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
       } catch { void request.abort("blockedbyclient"); }
     });
 
-    const response = await page.goto(job.formUrl, { waitUntil: "domcontentloaded", timeout: 25_000 });
+    const response = existingSessionId ? null : await page.goto(job.formUrl, { waitUntil: "domcontentloaded", timeout: 25_000 });
     const httpStatus = response?.status();
     const title = await page.title();
     const bodyText = await page.evaluate(() => (document.body?.innerText || "").slice(0, 20_000));
     const initialHtml = await page.content();
+    const captchaPattern = /captcha|recaptcha|hcaptcha|turnstile|verify you are human|security challenge|cf-chl-/i;
+    const pauseForHuman = async (phase: "before_submit" | "after_submit") => {
+      const cdp = await page.createCDPSession();
+      const liveView = await cdp.send("Cloudflare.getLiveView", { mode: "tab", expiresInMs: 3600000 }) as { devtoolsFrontendUrl?: string };
+      await cdp.send("Cloudflare.handoff", {
+        instructions: "Please complete the CAPTCHA or human verification on this page. Do not submit a different form. When finished, choose Done in Live View and then use the Project Bezos Resume action in Telegram.",
+        timeout: 1800000
+      }).catch(() => undefined);
+      const sessionId = browser.sessionId();
+      browser.disconnect();
+      preserveBrowser = true;
+      return { status: "captcha_required" as const, errorCode: "CAPTCHA_HANDOFF", message: "Human verification is required. Complete it in the secure Live View, then resume this same submission from Telegram.", liveViewUrl: liveView.devtoolsFrontendUrl || "", sessionId, resumePhase: phase };
+    };
+    const hasCaptcha = captchaPattern.test(title + " " + bodyText + " " + initialHtml);
+    if (hasCaptcha) return await pauseForHuman(resumePhase);
+    if (resumePhase === "after_submit") {
+      const result = classifySubmissionResult({ httpStatus, finalUrl: page.url(), title, bodyText });
+      return result.status === "submitted" ? result : { status: "attempted" as const, errorCode: "POST_SUBMIT_CHALLENGE_UNCONFIRMED", message: "Human verification was completed after the submit action, but the company site did not confirm receipt. Do not submit again automatically." };
+    }
     const formInfo = await page.evaluate((approvedAction) => {
       const forms = [...document.forms].map((form, index) => {
         const controls = Array.from(form.elements) as Array<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>;
@@ -139,8 +162,8 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
     const finalTitle = await page.title();
     const finalText = await page.evaluate(() => (document.body?.innerText || "").slice(0, 20_000));
     const finalHtml = await page.content();
-    const challengeDetected = /captcha|recaptcha|hcaptcha|turnstile|verify you are human|security challenge|cf-chl-/i.test(finalTitle + " " + finalText + " " + finalHtml);
-    if (challengeDetected) return { status: "manual_required" as const, errorCode: "ANTI_BOT_AFTER_SUBMIT", message: "The site presented a human verification step. Submission is not confirmed." };
+    const challengeDetected = captchaPattern.test(finalTitle + " " + finalText + " " + finalHtml);
+    if (challengeDetected) return await pauseForHuman("after_submit");
     const result = classifySubmissionResult({
       httpStatus: navResponse?.status() ?? httpStatus,
       finalUrl,
@@ -154,7 +177,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob) {
   } catch (error) {
     return { status: "attempted" as const, errorCode: "BROWSER_EXECUTION_UNCLEAR", message: error instanceof Error ? error.message.slice(0, 240) : "Browser execution ended without a verified result." };
   } finally {
-    await browser.close().catch(() => undefined);
+    if (!preserveBrowser) await browser.close().catch(() => undefined);
   }
 }
 
@@ -168,6 +191,8 @@ export class SubmissionLock {
     if (request.method === "GET" && url.pathname.endsWith("/result")) {
       const record = await this.state.storage.get<{ result: unknown; recordedAt: number }>("result:" + submissionId);
       const claim = await this.state.storage.get<{ claimed: boolean; claimedAt?: number }>("submission:" + submissionId);
+      const session = await this.state.storage.get<{ sessionId: string; phase: "before_submit" | "after_submit"; updatedAt: number }>("session:" + submissionId);
+      if (session) return json({ state: "waiting_human", phase: session.phase, updatedAt: session.updatedAt });
       if (record) return json({ state: "finished", ...record });
       if (claim?.claimed) return json({ state: "indeterminate", claimedAt: claim.claimedAt ?? null });
       return json({ state: "not_found" }, 404);
@@ -179,6 +204,19 @@ export class SubmissionLock {
       const existing = await this.state.storage.get("result:" + submissionId);
       if (!existing) await this.state.storage.put("result:" + submissionId, { result: body.result, recordedAt: Date.now() });
       return json({ stored: true });
+    }
+    if (url.pathname.endsWith("/session")) {
+      if (request.method === "POST") {
+        const session = body as { sessionId?: string; phase?: "before_submit" | "after_submit" };
+        if (!session.sessionId || !["before_submit", "after_submit"].includes(session.phase || "")) return json({ error: "Invalid browser session" }, 400);
+        await this.state.storage.put("session:" + submissionId, { sessionId: session.sessionId, phase: session.phase, updatedAt: Date.now() });
+        return json({ stored: true });
+      }
+      return json({ error: "Method not allowed" }, 405);
+    }
+    if (url.pathname.endsWith("/clear-session")) {
+      await this.state.storage.delete("session:" + submissionId);
+      return json({ cleared: true });
     }
     const claimed = await claimOnce(this.state.storage, submissionId);
     return json({ claimed }, claimed ? 200 : 409);
@@ -219,7 +257,7 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/health") return json({ ok: true, service: "project-bezos-browser-worker", browserBinding: !!env.BROWSER });
-    if (request.method !== "POST" || !["/jobs/submit", "/jobs/result"].includes(url.pathname)) return json({ error: "Not found" }, 404);
+    if (request.method !== "POST" || !["/jobs/submit", "/jobs/result", "/jobs/resume"].includes(url.pathname)) return json({ error: "Not found" }, 404);
     const raw = await request.text();
     const timestamp = request.headers.get("x-pb-timestamp") || "";
     const signature = request.headers.get("x-pb-signature") || "";
@@ -239,10 +277,28 @@ export default {
     if (!await hasPublicDns(new URL(approvedJob.formUrl).hostname)) return json({ status: "manual_required", errorCode: "DNS_NOT_PUBLIC", message: "The form host could not be confirmed as a public internet address." }, 422);
     const lockId = env.SUBMISSION_LOCK.idFromName(approvedJob.submissionId);
     const lock = env.SUBMISSION_LOCK.get(lockId);
-    const claim = await lock.fetch("https://submission-lock/claim?submissionId=" + encodeURIComponent(approvedJob.submissionId), { method: "POST", body: JSON.stringify({ submissionId: approvedJob.submissionId }) });
-    if (claim.status === 409) return json({ status: "attempted", errorCode: "DUPLICATE_JOB", message: "This submission was already claimed; it will not be submitted again." }, 409);
-    if (!claim.ok) return json({ status: "failed", errorCode: "LOCK_UNAVAILABLE", message: "Could not claim the submission safely." }, 503);
-    const result = await runApprovedSubmission(env, approvedJob);
+    let session: { sessionId: string; phase: "before_submit" | "after_submit" } | null = null;
+    if (url.pathname === "/jobs/resume") {
+      const sessionResponse = await lock.fetch("https://submission-lock/session?submissionId=" + encodeURIComponent(approvedJob.submissionId));
+      session = sessionResponse.ok ? await sessionResponse.json() as { sessionId: string; phase: "before_submit" | "after_submit" } : null;
+      if (!session) return json({ status: "manual_required", errorCode: "BROWSER_SESSION_EXPIRED", message: "The browser session is no longer available. The bot will not create a new attempt or resubmit this form." }, 409);
+    } else {
+      const claim = await lock.fetch("https://submission-lock/claim?submissionId=" + encodeURIComponent(approvedJob.submissionId), { method: "POST", body: JSON.stringify({ submissionId: approvedJob.submissionId }) });
+      if (claim.status === 409) return json({ status: "attempted", errorCode: "DUPLICATE_JOB", message: "This submission was already claimed; it will not be submitted again." }, 409);
+      if (!claim.ok) return json({ status: "failed", errorCode: "LOCK_UNAVAILABLE", message: "Could not claim the submission safely." }, 503);
+    }
+    const result = await runApprovedSubmission(env, approvedJob, session?.sessionId, session?.phase);
+    if (result.status === "captcha_required") {
+      await lock.fetch("https://submission-lock/session?submissionId=" + encodeURIComponent(approvedJob.submissionId), {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sessionId: result.sessionId, phase: result.resumePhase })
+      });
+      const { sessionId: _sessionId, resumePhase: _resumePhase, ...publicResult } = result;
+      return json({ ...publicResult, submissionId: approvedJob.submissionId });
+    }
+    await lock.fetch("https://submission-lock/clear-session?submissionId=" + encodeURIComponent(approvedJob.submissionId), {
+      method: "POST", body: JSON.stringify({ submissionId: approvedJob.submissionId })
+    });
     await lock.fetch("https://submission-lock/result?submissionId=" + encodeURIComponent(approvedJob.submissionId), {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ submissionId: approvedJob.submissionId, result })
