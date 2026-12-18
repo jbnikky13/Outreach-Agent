@@ -17,7 +17,7 @@ test("requires the form action to stay on the verified origin", () => {
 
 test("CAPTCHA and unsupported fields are routed to manual handling", () => {
   assert.match(detectManualBarrier({ url:"https://supplier.example/contact", bodyText:"Please complete the CAPTCHA", fields:[] }) || "", /CAPTCHA/);
-  assert.match(detectManualBarrier({ url:"https://supplier.example/contact", fields:[{type:"file",name:"document"}] }) || "", /field type/);
+  assert.match(detectManualBarrier({ url:"https://supplier.example/contact", fields:[{type:"file",name:"document"}] }) || "", /interactive control|sensitive field/);
 });
 
 test("site-managed hidden fields and optional checkboxes are allowed; required consent controls stay gated", () => {
