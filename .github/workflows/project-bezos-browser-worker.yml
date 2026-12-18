@@ -25,3 +25,5 @@ jobs:
       - run: npm install --no-package-lock
       - run: npm run typecheck
       - run: npm test
+      - name: Validate Cloudflare Worker bundle
+        run: npx wrangler deploy --dry-run
