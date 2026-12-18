@@ -26,3 +26,16 @@ export function interpretWorkerOutcome(httpStatus: number, payload: any): Worker
   if (httpStatus === 409) return { status: "attempted", errorCode: "DUPLICATE_JOB", message: "The worker already claimed this submission; it was not sent again." };
   return { status: "attempted", errorCode: "WORKER_RESPONSE_UNCLEAR", message: "The browser worker response could not be confirmed." };
 }
+
+
+// Signed, read-only lookup for a result durably stored by the browser worker's Durable Object.
+export function buildSignedWorkerResultRequest(input: { workerUrl: string; workerSecret: string; submissionId: string; timestamp: string }) {
+  const origin = validateWorkerUrl(input.workerUrl);
+  const body = JSON.stringify({ submissionId: input.submissionId });
+  const signature = createHmac("sha256", input.workerSecret).update(input.timestamp + "." + body).digest("hex");
+  return {
+    url: new URL("/jobs/result", origin).toString(),
+    headers: { "content-type": "application/json", "x-pb-timestamp": input.timestamp, "x-pb-signature": signature },
+    body
+  };
+}
