@@ -71,9 +71,9 @@ async function safeFetch(input: string): Promise<{ url: string; html: string }> 
 }
 export function companyNameFrom(html: string): string {
   const cleanName = (value: string) => cleanMarineText(stripTags(value), 180)
-    .replace(/\\s*[|–—-]\\s*(home|official website|contact us|special offers|products|collections).*$/i, "").trim();
+    .replace(/\s*[|–—-]\s*(home|official website|contact us|special offers|products|collections).*$/i, "").trim();
   // Prefer a structured organization identity; collection headings are not company names.
-  for (const match of html.matchAll(/<script\\b[^>]*type=["']application\\/ld\\+json["'][^>]*>([\\s\\S]*?)<\\/script>/gi)) {
+  for (const match of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
     try {
       const parsed = JSON.parse(match[1]);
       const queue: any[] = Array.isArray(parsed) ? [...parsed] : [parsed];
@@ -90,18 +90,18 @@ export function companyNameFrom(html: string): string {
       }
     } catch { /* Ignore malformed structured data. */ }
   }
-  const siteName = html.match(/<meta\\b[^>]*property=["']og:site_name["'][^>]*content=["']([^"']+)["']/i)
-    || html.match(/<meta\\b[^>]*content=["']([^"']+)["'][^>]*property=["']og:site_name["']/i);
+  const siteName = html.match(/<meta\b[^>]*property=["']og:site_name["'][^>]*content=["']([^"']+)["']/i)
+    || html.match(/<meta\b[^>]*content=["']([^"']+)["'][^>]*property=["']og:site_name["']/i);
   if (siteName?.[1]) return cleanName(siteName[1]);
-  const title = html.match(/<title\\b[^>]*>([\\s\\S]*?)<\\/title>/i);
+  const title = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
   if (title?.[1]) {
-    const parts = stripTags(title[1]).split(/\\s+[|–—]\\s+/).map(cleanName).filter(Boolean);
+    const parts = stripTags(title[1]).split(/\s+[|–—]\s+/).map(cleanName).filter(Boolean);
     const preferred = parts.at(-1);
     if (preferred && !/^(home|contact us|special offers|products|collections)$/i.test(preferred)) return preferred;
     const full = cleanName(title[1]);
     if (full && !/^(home|contact us|special offers|products|collections)$/i.test(full)) return full;
   }
-  const h1 = html.match(/<h1\\b[^>]*>([\\s\\S]*?)<\\/h1>/i);
+  const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
   const heading = cleanName(h1?.[1] || "");
   return /^(home|contact us|special offers|products|collections)$/i.test(heading) ? "" : heading;
 }
