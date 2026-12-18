@@ -28,6 +28,12 @@ test("routes GET and unsupported fields away from automation while preserving CA
   const token = inspectOfficialHtmlForm('<form method="post"><input type="hidden" name="csrf" value="token"><input name="email"></form>', "https://manufacturer.example/contact");
   assert.equal(token?.manualReason, null);
   assert.deepEqual(token?.fields.map(field => field.name), ["email"]);
+  const optionalUnsupported = inspectOfficialHtmlForm('<form method="post"><input name="email" type="email" required><input name="newsletter" type="checkbox"><input name="attachment" type="file"></form>', "https://manufacturer.example/contact");
+  assert.equal(optionalUnsupported?.manualReason, null);
+  const requiredUnsupported = inspectOfficialHtmlForm('<form method="post"><input name="email" type="email" required><input name="consent" type="checkbox" required></form>', "https://manufacturer.example/contact");
+  assert.match(requiredUnsupported?.manualReason || "", /unsupported/i);
+  const idOnly = inspectOfficialHtmlForm('<form method="post"><input id="message" type="text" required></form>', "https://manufacturer.example/contact");
+  assert.equal(idOnly?.fields[0]?.id, "message");
 });
 
 test("prefers contact forms over newsletter signup forms on the same page", () => {
