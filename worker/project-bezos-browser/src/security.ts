@@ -62,7 +62,9 @@ export function detectManualBarrier(input: {
   html?: string;
   fields: Array<{ type?: string; name?: string; required?: boolean }>;
 }): string | null {
-  const signal = [input.url, input.title || "", input.bodyText || "", input.html || ""].join(" ").toLowerCase();
+  // Challenge detection is based on the live URL/title/visible text. Scanning all HTML scripts
+  // produces false positives because ordinary sites often load CAPTCHA libraries without a challenge.
+  const signal = [input.url, input.title || "", input.bodyText || ""].join(" ").toLowerCase();
   if (/captcha|recaptcha|hcaptcha|turnstile|verify you are human|security challenge|cf-chl-|cloudflare challenge/.test(signal)) {
     return "CAPTCHA or anti-bot protection detected";
   }
