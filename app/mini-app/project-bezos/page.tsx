@@ -230,7 +230,7 @@ export default function ProjectBezosPage() {
   const activeIds = scopeIds ?? [];
   const visibleCompanies = showAllProspects ? companies : companies.filter(company=>activeIds.includes(company.id));
   const visibleCompanyIds = new Set(visibleCompanies.map(company=>company.id));
-  const visibleContactForms = showAllProspects ? contactForms : contactForms.filter(form=>visibleCompanyIds.has(form.company_research_id));
+  const visibleContactForms = showAllProspects || scopeIds===null ? contactForms : contactForms.filter(form=>visibleCompanyIds.has(form.company_research_id));
   const hiddenCount = companies.length - visibleCompanies.length;
 
   return <main className="tg-shell">
@@ -341,13 +341,15 @@ export default function ProjectBezosPage() {
       <h2>Prepared contact forms · {visibleContactForms.length}</h2><p className="tg-note">Drafts are created automatically from inspected official forms. Edit and save your answers, then send the exact version to your private Telegram chat. Only compatible verified forms receive an Approve & Submit button; protected or unsupported forms stay manual.</p>
       {visibleContactForms.map(form=>{
         const values=editedForms[form.id]||form.proposed_values||{};
+        const submissionHint=form.field_hints?.find(hint=>hint.field==="__submission__"||hint.name==="__submission__");
+        const directEligible=submissionHint?.submissionMode==="direct"&&submissionHint?.method==="POST"&&!!submissionHint?.formAction;
         return <article className="tg-result" key={form.id}>
           <div className="tg-result-head"><b>{companies.find(c=>c.id===form.company_research_id)?.company_name||"Company contact form"}</b><small>{statusLabel(form.status)}</small></div>
           <a href={form.form_url} target="_blank" rel="noreferrer">Open official contact form</a>
           <p className="tg-note">{form.purpose}</p>
           {Object.entries(values).map(([key,value])=><label className="tg-field" key={key}>{statusLabel(key)}<textarea rows={key==="message"?7:2} value={value} onChange={e=>setEditedForms(old=>({...old,[form.id]:{...values,[key]:e.target.value}}))}/><button className="tg-small-action" type="button" onClick={()=>copyValue(value)}>Copy {statusLabel(key)}</button></label>)}
-          <div className="tg-actions"><button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>updateContactForm(form,"needs_review")}>Save edits</button><button className="tg-small-action" type="button" disabled={!!busy||form.status==="submitted_by_user"} onClick={()=>requestTelegramApproval(form)}>{busy==="telegram:"+form.id?"Sending to Telegram…":"Send to Telegram for approval"}</button>{form.status==="approved_for_manual_entry"?<a className="tg-small-action" href={form.form_url} target="_blank" rel="noreferrer">Open form to submit</a>:<button className="tg-small-action" type="button" disabled>Approve the draft before opening the form</button>}{form.status!=="submitted_by_user"&&<button className="tg-small-action" type="button" disabled={!!busy||form.status!=="approved_for_manual_entry"} onClick={()=>confirmSubmitted(form)}>I submitted it</button>}</div>
-          <p className="tg-note">{form.status==="submitted_by_user"?"You confirmed that the company website accepted this submission.":"Review all fields and claims before requesting approval. Telegram will show the exact draft and form URL before you approve submission."}</p>
+          <div className="tg-actions"><button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>updateContactForm(form,"needs_review")}>Save edits</button>{directEligible?<button className="tg-small-action" type="button" disabled={!!busy||form.status==="submitted_by_user"} onClick={()=>requestTelegramApproval(form)}>{busy==="telegram:"+form.id?"Sending to Telegram…":"Send to Telegram for approval"}</button>:<button className="tg-small-action" type="button" disabled={!!busy||form.status==="submitted_by_user"||form.status==="approved_for_manual_entry"} onClick={()=>updateContactForm(form,"approved_for_manual_entry")}>{form.status==="approved_for_manual_entry"?"Approved for manual submission":"Approve for manual submission"}</button>}{form.status==="approved_for_manual_entry"?<a className="tg-small-action" href={form.form_url} target="_blank" rel="noreferrer">Open form to submit</a>:<button className="tg-small-action" type="button" disabled>Approve the draft before opening the form</button>}{form.status!=="submitted_by_user"&&<button className="tg-small-action" type="button" disabled={!!busy||form.status!=="approved_for_manual_entry"} onClick={()=>confirmSubmitted(form)}>I submitted it</button>}</div>
+          <p className="tg-note">{form.status==="submitted_by_user"?"You confirmed that the company website accepted this submission.":directEligible?"Review the exact draft in your private Telegram chat. The Approve & Submit button there authorizes only this version and this official form.":"This form is manual-only. Approving it marks it ready for your manual submission; it does not submit anything automatically."}</p>
         </article>;
       })}
       {!visibleContactForms.length&&<p className="tg-empty">Your contact-form drafts will appear here after you prepare one from a saved company.</p>}
