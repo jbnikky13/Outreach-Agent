@@ -125,7 +125,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
     const score = fields.length + relevant * 5 + (method === "POST" ? 4 : 0) + (antiBotMarkup ? 1 : 0);
     candidates.push({ action, method, fields: fields.slice(0, 40), manualReason: reason, score });
   }
-  candidates.sort((a, b) => b.score - a.score);
+  candidates.sort((a, b) => Number(!!a.manualReason) - Number(!!b.manualReason) || b.score - a.score);
   const selected = candidates[0];
   if (!selected) return null;
   return {
@@ -180,7 +180,7 @@ async function inspectRenderedOfficialForm(pageUrl: string): Promise<{
       const relevant = ["email","message","contact","name","company","organisation","organization","phone","address","subject","inquiry","enquiry","supplier","procurement"].filter(term => fieldText.includes(term)).length;
       return { action: String(form.action), method, fields, manualReason, score: fields.length + relevant * 5 + (method === "POST" ? 4 : 0) };
     });
-    candidates.sort((a: any, b: any) => b.score - a.score);
+    candidates.sort((a: any, b: any) => Number(!!a.manualReason) - Number(!!b.manualReason) || b.score - a.score);
     const best = candidates[0];
     return best ? { action: best.action, method: best.method, fields: best.fields, manualReason: best.manualReason } : null;
   } catch { return null; }
