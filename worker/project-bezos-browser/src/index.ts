@@ -345,7 +345,14 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
     await page.evaluate((approvedAction) => {
       const form = [...document.forms].find(candidate => (candidate.action || location.href) === approvedAction);
       if (!form) throw new Error("Approved form disappeared before submit");
-      form.requestSubmit();
+      const submitter = Array.from(form.elements).find(candidate => {
+        const isSubmit = (candidate instanceof HTMLButtonElement && (candidate.type || "submit") === "submit") ||
+          (candidate instanceof HTMLInputElement && ["submit","image"].includes(candidate.type.toLowerCase()));
+        const action = "formAction" in candidate ? candidate.formAction : "";
+        return isSubmit && (!action || action === approvedAction);
+      }) as HTMLButtonElement | HTMLInputElement | undefined;
+      if (!submitter) throw new Error("No submit control matches the approved form action");
+      form.requestSubmit(submitter);
     }, job.formActionUrl);
     const navResponse = await navPromise;
     await new Promise(resolve => setTimeout(resolve, 1200));
