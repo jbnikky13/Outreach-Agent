@@ -38,7 +38,7 @@ export default function GoogleMapsDiscoveryPanel({ onUseCandidate }: { onUseCand
       if (!response.ok) throw new Error(data.error || "Google Maps search failed.");
       setPlaces(old => {
         const combined = pageToken ? [...old, ...(data.places || [])] : (data.places || []);
-        return [...new Map(combined.map((place: Place) => [place.id || place.mapsUrl, place])).values()].slice(0, 30);
+        return [...new Map(combined.map((place: Place) => [place.id || place.mapsUrl, place] as const)).values()].slice(0, 30);
       });
       setNextPageToken(data.nextPageToken || "");
       setNote(data.note || "Results are discovery candidates; verify official details before saving.");
