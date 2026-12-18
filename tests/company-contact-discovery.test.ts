@@ -55,3 +55,20 @@ test("does not treat directories or article search results as company leads", as
   assert.equal(await discoverOfficialCompanyContact("https://www.kompass.com/company/sample", "Sample company directory"), null);
   assert.equal(await discoverOfficialCompanyContact("https://example.com/news", "Manufacturing industry news article"), null);
 });
+
+
+test("ignores Shopify newsletter updates[] forms and keeps the real contact inquiry form", () => {
+  const html = '<form action="/" method="post"><input type="email" name="contact[email]"><input type="hidden" name="contact[tags]" value="newsletter"><input type="checkbox" name="updates[]"></form><form id="contact-us" action="/contact" method="post"><input name="first_name" required><input name="last_name" required><input name="email" type="email" required><input name="phone" type="tel"><select name="subject"><option>Sales Inquiry</option><option>Supplier Cooperation</option></select><textarea name="message" required></textarea><button type="submit">Send</button></form>';
+  const form = inspectOfficialHtmlForm(html, "https://ghanarubber.com/");
+  assert.equal(form?.action, "https://ghanarubber.com/contact");
+  assert.deepEqual(form?.fields.map(field => field.name), ["first_name","last_name","email","phone","subject","message"]);
+  assert.equal(form?.manualReason, null);
+});
+
+test("uses the company identity rather than a collection heading such as Special Offers", async () => {
+  const { companyNameFrom } = await import("../lib/server/company-contact-discovery");
+  const html = '<title>One-Stop Shop - Shine Disposables – Ghana Rubber Products</title><h1>Special Offers</h1>';
+  assert.equal(companyNameFrom(html), "Ghana Rubber Products");
+  const structured = '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Ghana Rubber Products Limited"}</script><h1>Special Offers</h1>';
+  assert.equal(companyNameFrom(structured), "Ghana Rubber Products Limited");
+});

@@ -69,12 +69,41 @@ async function safeFetch(input: string): Promise<{ url: string; html: string }> 
   }
   throw new Error("Redirect limit exceeded");
 }
-function companyNameFrom(html: string): string {
-  const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
+export function companyNameFrom(html: string): string {
+  const cleanName = (value: string) => cleanMarineText(stripTags(value), 180)
+    .replace(/\s*[|–—-]\s*(home|official website|contact us|special offers|products|collections).*$/i, "").trim();
+  // Prefer a structured organization identity; collection headings are not company names.
+  for (const match of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const parsed = JSON.parse(match[1]);
+      const queue: any[] = Array.isArray(parsed) ? [...parsed] : [parsed];
+      while (queue.length) {
+        const item = queue.shift();
+        if (!item || typeof item !== "object") continue;
+        if (Array.isArray(item)) { queue.push(...item); continue; }
+        const types = Array.isArray(item["@type"]) ? item["@type"] : [item["@type"]];
+        if (types.some((type: unknown) => typeof type === "string" && /^(organization|corporation|localbusiness|manufacturer)$/i.test(type)) && typeof item.name === "string") {
+          const name = cleanName(item.name);
+          if (name) return name;
+        }
+        if (Array.isArray(item["@graph"])) queue.push(...item["@graph"]);
+      }
+    } catch { /* Ignore malformed structured data. */ }
+  }
+  const siteName = html.match(/<meta\b[^>]*property=["']og:site_name["'][^>]*content=["']([^"']+)["']/i)
+    || html.match(/<meta\b[^>]*content=["']([^"']+)["'][^>]*property=["']og:site_name["']/i);
+  if (siteName?.[1]) return cleanName(siteName[1]);
   const title = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
-  const structured = html.match(/"name"\s*:\s*"([^"]{2,120})"/i);
-  return cleanMarineText(stripTags(h1?.[1] || structured?.[1] || title?.[1] || ""), 180)
-    .replace(/\s*[|–—-]\s*(home|official website|contact us).*$/i, "").trim();
+  if (title?.[1]) {
+    const parts = stripTags(title[1]).split(/\s+[|–—]\s+/).map(cleanName).filter(Boolean);
+    const preferred = parts.at(-1);
+    if (preferred && !/^(home|contact us|special offers|products|collections)$/i.test(preferred)) return preferred;
+    const full = cleanName(title[1]);
+    if (full && !/^(home|contact us|special offers|products|collections)$/i.test(full)) return full;
+  }
+  const h1 = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
+  const heading = cleanName(h1?.[1] || "");
+  return /^(home|contact us|special offers|products|collections)$/i.test(heading) ? "" : heading;
 }
 function discoverLinks(html: string, pageUrl: string, origin: string): string[] {
   const links: string[] = [];
@@ -87,6 +116,15 @@ function discoverLinks(html: string, pageUrl: string, origin: string): string[] 
   }
   return links.slice(0, 8);
 }
+function isNonContactForm(context: string, fields: Array<{ name?: string; id?: string; label?: string; placeholder?: string }> = []): boolean {
+  const fieldSignal = fields.map(field => [field.name, field.id, field.label, field.placeholder].filter(Boolean).join(" ")).join(" ");
+  // Shopify newsletter forms commonly expose updates[] / contact[tags] instead of a newsletter form ID.
+  // Keep form-level marketing labels distinct from optional checkbox fields on a real inquiry form.
+  const contextSignal = context.toLowerCase();
+  const fieldOnlySignal = fieldSignal.toLowerCase();
+  return /newsletter|subscribe|subscription|mailing.?list|search.?form|login|sign.?in|register|account.?form|add.?to.?cart|cart.?form/.test(contextSignal)
+    || /marketing.?preferences|promotional.?updates|updates\[\]|contact\[tags\]/.test(fieldOnlySignal);
+}
 function escapeRegExp(value: string): string { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
   const candidates: Array<{ action: string; method: "GET" | "POST"; fields: DiscoveredField[]; manualReason: string | null; score: number }> = [];
@@ -96,7 +134,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
     if (!action || new URL(action).origin !== new URL(pageUrl).origin) continue;
     const method = attr(open, "method").toUpperCase() === "POST" ? "POST" as const : "GET" as const;
     const context = (attr(open, "id") + " " + attr(open, "name") + " " + attr(open, "class") + " " + attr(open, "aria-label") + " " + action).toLowerCase();
-    if (/newsletter|subscribe|search.?form|login|sign.?in|register|account.?form/.test(context)) continue;
+    if (isNonContactForm(context)) continue;
     const fields: DiscoveredField[] = [];
     for (const item of block.matchAll(/<(input|textarea|select)\b[^>]*>(?:([\s\S]*?)<\/\1>)?/gi)) {
       const tag = item[0], kind = item[1].toLowerCase();
@@ -112,7 +150,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
       const options = kind === "select" ? [...(item[2] || "").matchAll(/<option\b[^>]*>([\s\S]*?)<\/option>/gi)].map(option => stripTags(option[1])).filter(Boolean).slice(0, 30) : undefined;
       fields.push({ name, id: id || undefined, label, type, required: /\brequired\b/i.test(tag), placeholder: attr(tag, "placeholder") || undefined, autocomplete: attr(tag, "autocomplete") || undefined, disabled: /\bdisabled\b/i.test(tag), readOnly: /\breadonly\b/i.test(tag), ...(options?.length ? { options } : {}) });
     }
-    if (!fields.length) continue;
+    if (!fields.length || isNonContactForm(context, fields)) continue;
     const antiBotMarkup = /<(?:iframe|div|section)\b[^>]*(?:captcha|recaptcha|hcaptcha|turnstile|cf-challenge)|verify you are human|complete the captcha/i.test(block + html.slice(0, 50000));
     const supportedTypes = ["text","email","tel","url","number","search","date","datetime-local","month","time","textarea","select"];
     const unsupported = fields.some(field => field.type === "file" || (field.required && (!supportedTypes.includes(field.type) || field.disabled || field.readOnly)));
@@ -154,7 +192,7 @@ async function inspectRenderedOfficialForm(pageUrl: string): Promise<{
       try {
         if (!form?.action || new URL(form.action).origin !== origin || !Array.isArray(form.fields) || !form.fields.length) return false;
         const context = [form.id, form.name, form.context, form.action].join(" ").toLowerCase();
-        return !/newsletter|subscribe|search.?form|login|sign.?in|register|account.?form/.test(context);
+        return !isNonContactForm(context, form.fields);
       } catch { return false; }
     }).map((form: any) => {
       const fields: DiscoveredField[] = form.fields.filter((field: any) => field?.name || field?.id).slice(0, 40).map((field: any) => ({
