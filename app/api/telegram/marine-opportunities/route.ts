@@ -24,18 +24,20 @@ function cleanMessage(value: unknown, max = 2000): string | null {
 }
 type SearchResult = { title: string; url: string; content: string; score: number };
 async function ensureContactDraft(supabase: any, workspaceId: string, userId: string, company: { id: string; company_name: string }, formUrl: string) {
-  if (!formUrl) return null;
-  const { data: existing } = await supabase.from("contact_form_tasks").select("id").eq("workspace_id", workspaceId).eq("company_research_id", company.id).eq("form_url", formUrl).maybeSingle();
-  if (existing?.id) return null;
-  const { data: savedProfile } = await supabase.from("company_profiles").select("company_name,contact_person,contact_email,contact_phone,operating_regions,description,contact_country,contact_street_address,contact_city,contact_state,contact_zip_code,default_contact_message").eq("workspace_id", workspaceId).maybeSingle();
-  const profile = { businessName: savedProfile?.company_name || "", contactName: savedProfile?.contact_person || "", country: savedProfile?.contact_country || "", streetAddress: savedProfile?.contact_street_address || "", city: savedProfile?.contact_city || "", state: savedProfile?.contact_state || "", zipCode: savedProfile?.contact_zip_code || "", email: savedProfile?.contact_email || "", phone: savedProfile?.contact_phone || "", inquiryMessage: cleanMessage(savedProfile?.default_contact_message) || "", operatingArea: savedProfile?.operating_regions || "", capabilityNotes: savedProfile?.description || "" };
-  const draft = buildMarineContactDraft(company.company_name, profile);
-  const hints = [{field:"Country",valueKey:"country",confidence:profile.country?"high":"low"},{field:"Name",valueKey:"full_name",confidence:profile.contactName?"high":"low"},{field:"Organization",valueKey:"organization",confidence:profile.businessName?"high":"low"},{field:"Street address",valueKey:"street_address",confidence:profile.streetAddress?"high":"low"},{field:"City",valueKey:"city",confidence:profile.city?"high":"low"},{field:"State",valueKey:"state",confidence:profile.state?"high":"low"},{field:"ZIP code",valueKey:"zip_code",confidence:profile.zipCode?"high":"low"},{field:"Email",valueKey:"email",confidence:profile.email?"high":"low"},{field:"Phone",valueKey:"phone",confidence:profile.phone?"high":"low"},{field:"Message / Enquiry",valueKey:"message",confidence:"high"}];
-  const { data } = await supabase.from("contact_form_tasks").insert({workspace_id:workspaceId,company_research_id:company.id,form_url:formUrl,purpose:"Request information about the company procurement or supplier-registration process.",proposed_values:draft.values,field_hints:hints,status:"needs_review",created_by:userId}).select("id,company_research_id,form_url,purpose,proposed_values,field_hints,status,created_at").single();
-  if (data) await supabase.from("audit_logs").insert({workspace_id:workspaceId,actor_id:userId,event_type:"project_bezos.contact_form_draft_created",entity_type:"contact_form_task",entity_id:data.id,metadata:{company_research_id:company.id,trigger:"company_saved"}});
-  return data ?? null;
+  const { data: record } = await supabase.from("company_research")
+    .select("website,industry").eq("id", company.id).eq("workspace_id", workspaceId).maybeSingle();
+  const candidateUrl = publicHttps(record?.website || formUrl);
+  if (!candidateUrl) return null;
+  const industry = isMarineIndustry(record?.industry || "") ? "Marine services" : "Manufacturing";
+  const discovered = await discoverOfficialCompanyContact(candidateUrl, company.company_name, industry === "Marine services" ? "marine" : "manufacturing");
+  if (!discovered?.contactUrl || !discovered.fields.length) return null;
+  const saved = await saveVerifiedDiscovery(
+    supabase, workspaceId, userId,
+    { title: company.company_name, url: candidateUrl, content: "Official company website re-inspected for its live contact form.", score: 0 },
+    industry, discovered
+  );
+  return saved?.contactForm ?? null;
 }
-
 async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId: string, result: SearchResult, industry: string, discovered: Awaited<ReturnType<typeof discoverOfficialCompanyContact>>) {
   if (!discovered) return null;
   const domain = domainOf(discovered.officialWebsite);
