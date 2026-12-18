@@ -29,7 +29,7 @@ async function verifySignature(secret: string, timestamp: string, body: string, 
 async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSessionId?: string, resumePhase: "before_submit" | "after_submit" = "before_submit") {
   const browser = existingSessionId
     ? await puppeteer.connect(env.BROWSER, existingSessionId)
-    : await puppeteer.launch(env.BROWSER, { keep_alive: 600000 });
+    : await puppeteer.launch(env.BROWSER, { keep_alive: 1200000 });
   let preserveBrowser = false;
   try {
     const existingPages = existingSessionId ? await browser.pages() : [];
@@ -64,7 +64,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
       preserveBrowser = true;
       return { status: "captcha_required" as const, errorCode: "CAPTCHA_HANDOFF", message: "Human verification is required. Complete it in the secure Live View, then resume this same submission from Telegram.", liveViewUrl: liveView.devtoolsFrontendUrl || "", sessionId, resumePhase: phase };
     };
-    const hasCaptcha = captchaPattern.test(title + " " + bodyText + " " + initialHtml);
+    const hasCaptcha = captchaPattern.test(page.url() + " " + title + " " + bodyText);
     if (hasCaptcha) return await pauseForHuman(resumePhase);
     if (resumePhase === "after_submit") {
       const result = classifySubmissionResult({ httpStatus, finalUrl: page.url(), title, bodyText });
@@ -162,7 +162,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
     const finalTitle = await page.title();
     const finalText = await page.evaluate(() => (document.body?.innerText || "").slice(0, 20_000));
     const finalHtml = await page.content();
-    const challengeDetected = captchaPattern.test(finalTitle + " " + finalText + " " + finalHtml);
+    const challengeDetected = captchaPattern.test(finalUrl + " " + finalTitle + " " + finalText);
     if (challengeDetected) return await pauseForHuman("after_submit");
     const result = classifySubmissionResult({
       httpStatus: navResponse?.status() ?? httpStatus,
