@@ -385,6 +385,7 @@ export async function POST(request: Request) {
           { command: "start", description: "Open Project Bezos" },
           { command: "help", description: "Show Project Bezos help" },
           { command: "submissions", description: "View contact-form submission history" },
+          { command: "resume", description: "Resume a paused CAPTCHA submission" },
           { command: "autosubmit", description: "Turn automatic submission on, off or check status" }
         ] })
       });
@@ -615,8 +616,9 @@ export async function POST(request: Request) {
         
         "/help — show these commands",
         "/submissions — view contact-form submission history",
+        "/resume SUBMISSION_ID — continue after completing a CAPTCHA in Live View",
         "/autosubmit on|off|status — control automatic submission (owners and admins)",
-        "Project Bezos helps you find marine companies, verify official contact routes, prepare editable contact-form drafts and track submission outcomes. Protected or unsupported forms require manual action."
+        "Project Bezos finds companies, verifies official contact routes, prepares editable drafts and submits after your approval. If a CAPTCHA appears, open the secure Live View, complete it, then send /resume SUBMISSION_ID. Unsupported forms are clearly reported; the bot never bypasses CAPTCHA."
       ].join("\n"), { inline_keyboard: [[{ text: "Open Project Bezos", web_app: { url: miniAppUrl } }]] });
       return NextResponse.json({ ok: true });
     }
