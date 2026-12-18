@@ -260,7 +260,7 @@ export class SubmissionLock {
     if (!isSessionRead && (!body?.submissionId || body.submissionId !== submissionId)) return json({ error: "Invalid submission identity" }, 400);
     if (url.pathname.endsWith("/result")) {
       const existing = await this.state.storage.get("result:" + submissionId);
-      if (!existing) await this.state.storage.put("result:" + submissionId, { result: body.result, recordedAt: Date.now() });
+      if (!existing) await this.state.storage.put("result:" + submissionId, { result: body!.result, recordedAt: Date.now() });
       return json({ stored: true });
     }
     if (url.pathname.endsWith("/session")) {
@@ -269,7 +269,7 @@ export class SubmissionLock {
         return session ? json(session) : json({ error: "Session not found" }, 404);
       }
       if (request.method === "POST") {
-        const session = body as { sessionId?: string; phase?: "before_submit" | "after_submit"; workspaceId?: string; draftSha256?: string };
+        const session = body! as { sessionId?: string; phase?: "before_submit" | "after_submit"; workspaceId?: string; draftSha256?: string };
         if (!session.sessionId || !["before_submit", "after_submit"].includes(session.phase || "") || !/^([0-9a-f-]{36})$/i.test(session.workspaceId || "") || !/^[0-9a-f]{64}$/i.test(session.draftSha256 || "")) return json({ error: "Invalid browser session" }, 400);
         await this.state.storage.put("session:" + submissionId, { sessionId: session.sessionId, phase: session.phase, workspaceId: session.workspaceId, draftSha256: session.draftSha256, updatedAt: Date.now() });
         return json({ stored: true });
