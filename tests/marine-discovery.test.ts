@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildManufacturingSearchQuery, buildMarineSearchQuery, cleanMarineText, filterIndividualCompanyResults, inferMarineContractType,
+  buildCompanyDiscoveryQuery, isNonCompanyResult, buildManufacturingSearchQuery, buildMarineSearchQuery, cleanMarineText, filterIndividualCompanyResults, inferMarineContractType,
   marineContractStatuses, marineDomainOf, marinePublicHttpsUrl
 } from "../lib/server/marine-discovery";
 
@@ -125,4 +125,21 @@ test("industry-aware search routes marine services separately from manufacturing
   assert.match(marine, /vessel owners\/operators/i);
   assert.doesNotMatch(marine, /manufacturers and industrial companies/i);
   assert.match(manufacturing, /manufacturers and industrial companies/i);
+});
+
+test("company discovery query is short and uses the chosen country and service, not oil-and-gas buyer terms", () => {
+  const query = buildCompanyDiscoveryQuery({ service: "Marine services: Ship chandling and marine supplies", location: "Dubai, UAE" });
+  assert.equal(query, "Ship chandling and marine supplies companies Dubai, UAE official website contact");
+  assert.doesNotMatch(query, /oil and gas|EPC|Nigeria/i);
+});
+
+test("non-company pages are rejected: articles, social, encyclopedia, news and directories", () => {
+  assert.equal(isNonCompanyResult({ title: "Top 10 ship chandlers in Dubai", url: "https://www.gulfshipchandlers.ae/" }), true);
+  assert.equal(isNonCompanyResult({ title: "Gulf Ship Chandlers", url: "https://www.linkedin.com/company/gulf-ship-chandlers" }), true);
+  assert.equal(isNonCompanyResult({ title: "Ship chandler", url: "https://en.wikipedia.org/wiki/Ship_chandler" }), true);
+  assert.equal(isNonCompanyResult({ title: "Port news", url: "https://www.lloydslist.com/ll/news/article" }), true);
+  assert.equal(isNonCompanyResult({ title: "Marine news", url: "https://almarine.ae/news/2026/launch" }), true);
+  assert.equal(isNonCompanyResult({ title: "Ship chandlers directory", url: "https://example.com/directory" }), true);
+  assert.equal(isNonCompanyResult({ title: "Al Marine Services", url: "https://almarine.ae/contact" }), false);
+  assert.equal(isNonCompanyResult({ title: "Gulf Ship Chandlers LLC", url: "https://gulfshipchandlers.ae/" }), false);
 });

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { requireWorkspaceAccess } from "../../../../lib/server/workspace-auth";
 import { buildMarineContactDraft } from "../../../../lib/project-bezos/contact-form-draft";
 import { discoverOfficialCompanyContact } from "../../../../lib/server/company-contact-discovery";
-import { buildCompanySearchQuery, isMarineIndustry, cleanMarineText as clean, filterIndividualCompanyResults, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
+import { buildCompanyDiscoveryQuery, buildCompanySearchQuery, isMarineIndustry, isNonCompanyResult, cleanMarineText as clean, filterIndividualCompanyResults, inferMarineContractType, marineContractStatuses, marineContractTypes, marineDomainOf as domainOf, marinePublicHttpsUrl as publicHttps } from "../../../../lib/server/marine-discovery";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -154,25 +154,34 @@ export async function POST(request: Request) {
     if (action === "search") {
       const mode = body?.mode === "contracts" ? "contracts" : "companies";
       const service = clean(body?.service, 180) || "All manufacturing sectors";
-      const location = clean(body?.location, 180) || "Nigeria and West Africa";
+      const location = clean(body?.location, 180);
+      if (!location) return NextResponse.json({ error: "Enter a target country or region before searching." }, { status: 400 });
       const marine = isMarineIndustry(service);
       const industry = marine ? "Marine services" : "Manufacturing";
-      const query = buildCompanySearchQuery({ mode, service, location, keywords: clean(body?.keywords, 500) });
-      const searchResults = await tavilySearch(query);
+      const count = Math.min(Math.max(Math.floor(Number(body?.count)) || 10, 1), 30);
+      const query = marine && mode === "companies"
+        ? buildCompanyDiscoveryQuery({ service, location, keywords: clean(body?.keywords, 500) })
+        : buildCompanySearchQuery({ mode, service, location, keywords: clean(body?.keywords, 500) });
+      const searchResults = (await tavilySearch(query)).filter(result => !isNonCompanyResult(result));
       if (mode === "contracts") {
         await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.marine_search", entity_type: "marine_contract_opportunity", entity_id: null, metadata: { mode, service, location, result_count: searchResults.length } });
         return NextResponse.json({ mode, query, results: searchResults, count: searchResults.length, source: "Tavily" });
       }
-      const candidates = filterIndividualCompanyResults(searchResults).slice(0, 8);
-      const verified = await Promise.all(candidates.map(async result => {
-        const discovery = await discoverOfficialCompanyContact(result.url, result.title + " " + result.content, marine ? "marine" : "manufacturing");
-        if (!discovery) return null;
-        const saved = await saveVerifiedDiscovery(supabase, workspaceId, user.id, result, industry, discovery);
-        return saved ? { ...result, ...saved } : null;
-      }));
-      const results = verified.filter((item): item is NonNullable<typeof item> => !!item);
-      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.verified_company_search", entity_type: "company_research", entity_id: null, metadata: { mode, service, industry, location, candidate_count: candidates.length, verified_count: results.length, drafts_created: results.filter(item => item.contactForm).length } });
-      return NextResponse.json({ mode, query, results, count: results.length, source: "Tavily + industry-specific official-site verification", industry, note: "Only individual companies whose official websites passed verification are returned. Drafts are created automatically when an inspectable contact form is found." });
+      const candidates = filterIndividualCompanyResults(searchResults).slice(0, Math.min(20, count * 3));
+      const verified: (({ url: string; title: string; content: string; score: number } & NonNullable<Awaited<ReturnType<typeof saveVerifiedDiscovery>>>) | null)[] = [];
+      for (let i = 0; i < candidates.length && verified.filter(Boolean).length < count; i += 4) {
+        const batch = await Promise.all(candidates.slice(i, i + 4).map(async result => {
+          const discovery = await discoverOfficialCompanyContact(result.url, result.title + " " + result.content, marine ? "marine" : "manufacturing");
+          if (!discovery) return null;
+          const saved = await saveVerifiedDiscovery(supabase, workspaceId, user.id, result, industry, discovery);
+          return saved ? { ...result, ...saved } : null;
+        }));
+        verified.push(...batch);
+      }
+      const results = verified.filter((item): item is NonNullable<typeof item> => !!item).slice(0, count);
+      const diagnostics = { searched: searchResults.length, candidates: candidates.length, verified: results.length, withContactForm: results.filter(item => item.contactForm).length, requested: count };
+      await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.verified_company_search", entity_type: "company_research", entity_id: null, metadata: { mode, service, industry, location, requested: count, candidate_count: candidates.length, verified_count: results.length, drafts_created: results.filter(item => item.contactForm).length } });
+      return NextResponse.json({ mode, query, results, count: results.length, diagnostics, source: "Tavily + industry-specific official-site verification", industry, note: "Only individual companies whose official websites passed verification are returned. Drafts are created automatically when an inspectable contact form is found." });
     }
     if (action === "prepare_contact_form") {
       const companyId = clean(body?.companyResearchId, 64);
