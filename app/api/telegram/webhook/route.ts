@@ -296,7 +296,8 @@ export async function POST(request: Request) {
         body: JSON.stringify({ commands: [
           { command: "start", description: "Open Project Bezos" },
           { command: "help", description: "Show Project Bezos help" },
-          { command: "submissions", description: "View contact-form submission history" }
+          { command: "submissions", description: "View contact-form submission history" },
+          { command: "autosubmit", description: "Turn automatic submission on, off or check status" }
         ] })
       });
       const commandResult = await commandResponse.json().catch(() => ({}));
@@ -379,6 +380,43 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true });
     }
 
+    const autosubmitMatch = text.match(/^\/autosubmit(?:@\w+)?(?:\s+(on|off|status))?$/i);
+    if (autosubmitMatch) {
+      const action = (autosubmitMatch[1] || "status").toLowerCase();
+      if (action !== "status" && !["owner", "admin"].includes(membership.role)) {
+        await reply(chatId, "Only workspace owners and admins can turn automatic submission on or off.");
+        return NextResponse.json({ ok: true });
+      }
+      const now = new Date().toISOString();
+      if (action === "on") {
+        const { error } = await supabase.from("company_form_standing_approvals").upsert({
+          workspace_id: account.workspace_id, enabled: true, enabled_by: account.user_id, enabled_at: now, updated_at: now
+        }, { onConflict: "workspace_id" });
+        if (error) {
+          await reply(chatId, "Could not turn automatic submission on. The standing-approval migration may not be applied yet.");
+          return NextResponse.json({ ok: true });
+        }
+        await supabase.from("audit_logs").insert({ workspace_id: account.workspace_id, actor_id: account.user_id, event_type: "project_bezos.autosubmit_enabled", entity_type: "workspace", entity_id: account.workspace_id, metadata: { channel: "telegram" } });
+        await reply(chatId, "Automatic submission is ON. Drafts whose forms are direct and complete are sent automatically, within the daily limit. CAPTCHA, anti-bot and manual forms are never sent. Send /autosubmit off to stop.");
+        return NextResponse.json({ ok: true });
+      }
+      if (action === "off") {
+        const { error } = await supabase.from("company_form_standing_approvals").update({ enabled: false, stopped_by: account.user_id, stopped_at: now, updated_at: now }).eq("workspace_id", account.workspace_id);
+        if (error) {
+          await reply(chatId, "Could not turn automatic submission off. Try again or contact the administrator.");
+          return NextResponse.json({ ok: true });
+        }
+        await supabase.from("audit_logs").insert({ workspace_id: account.workspace_id, actor_id: account.user_id, event_type: "project_bezos.autosubmit_disabled", entity_type: "workspace", entity_id: account.workspace_id, metadata: { channel: "telegram" } });
+        await reply(chatId, "Automatic submission is OFF. Drafts will wait for your manual approval.");
+        return NextResponse.json({ ok: true });
+      }
+      const { data: current } = await supabase.from("company_form_standing_approvals").select("enabled,daily_limit").eq("workspace_id", account.workspace_id).maybeSingle();
+      const enabled = current?.enabled === true;
+      const limit = current?.daily_limit ?? 5;
+      await reply(chatId, "Automatic submission is " + (enabled ? "ON" : "OFF") + ". Daily limit: " + limit + " automatic submissions per 24 hours.");
+      return NextResponse.json({ ok: true });
+    }
+
     if (text === "/help" || text === "/help@OutreachAgentz_bot") {
       const miniAppUrl = new URL("/mini-app/project-bezos", miniAppBaseUrl(request)).toString();
       await reply(chatId, [
@@ -387,6 +425,7 @@ export async function POST(request: Request) {
         
         "/help — show these commands",
         "/submissions — view contact-form submission history",
+        "/autosubmit on|off|status — control automatic submission (owners and admins)",
         "Project Bezos helps you find marine companies, verify official contact routes, prepare editable contact-form drafts and track submission outcomes. Protected or unsupported forms require manual action."
       ].join("\n"), { inline_keyboard: [[{ text: "Open Project Bezos", web_app: { url: miniAppUrl } }]] });
       return NextResponse.json({ ok: true });
