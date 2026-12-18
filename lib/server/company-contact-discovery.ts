@@ -131,7 +131,7 @@ export async function discoverOfficialCompanyContact(candidateUrl: string, searc
     const expectedTokens = cleanMarineText(expectedCompanyName, 180).toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 2 && !["company","group","limited","ltd","incorporated","corporation","industries"].includes(word));
     const matchedExpectedTokens = expectedTokens.filter(token => nameTokens.includes(token));
     const expectedNameMatch = expectedTokens.length > 0 && matchedExpectedTokens.length >= Math.max(1, Math.ceil(expectedTokens.length / 2));
-    const organizationSchema = /"@type"\\s*:\\s*["'](Organization|Corporation|LocalBusiness|Manufacturer)["']/i.test(home.html);
+    const organizationSchema = /"@type".{0,12}(Organization|Corporation|LocalBusiness|Manufacturer)/i.test(home.html);
     if (!domainNameMatch && !organizationSchema && !expectedNameMatch) return null;
     const links = discoverLinks(home.html, home.url, origin);
     const pages = [home, ...(await Promise.all(links.slice(0, 5).map(url => safeFetch(url).catch(() => null)))).filter((item): item is NonNullable<typeof item> => !!item)];
