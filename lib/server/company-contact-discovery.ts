@@ -110,7 +110,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
       }) : null;
       const label = cleanMarineText(stripTags(labelMatch?.[0] || attr(tag, "aria-label") || attr(tag, "placeholder") || name.replace(/[_-]/g, " ")), 120);
       const options = kind === "select" ? [...(item[2] || "").matchAll(/<option\b[^>]*>([\s\S]*?)<\/option>/gi)].map(option => stripTags(option[1])).filter(Boolean).slice(0, 30) : undefined;
-      fields.push({ name, label, type, required: /\brequired\b/i.test(tag), ...(options?.length ? { options } : {}) });
+      fields.push({ name, id: id || undefined, label, type, required: /\brequired\b/i.test(tag), placeholder: attr(tag, "placeholder") || undefined, autocomplete: attr(tag, "autocomplete") || undefined, disabled: /\bdisabled\b/i.test(tag), readOnly: /\breadonly\b/i.test(tag), ...(options?.length ? { options } : {}) });
     }
     if (!fields.length) continue;
     const antiBotMarkup = /<(?:iframe|div|section)\b[^>]*(?:captcha|recaptcha|hcaptcha|turnstile|cf-challenge)|verify you are human|complete the captcha/i.test(block + html.slice(0, 50000));
