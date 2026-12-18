@@ -108,29 +108,59 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
       return { status: "manual_required" as const, errorCode: "FORM_METHOD_UNSUPPORTED", message: "Only POST forms are eligible; GET forms are not submitted to avoid placing personal data in URLs." };
     }
 
-    const fields = job.draftSnapshot.fieldHints.filter(field => field.name && field.name !== "__submission__");
-    if (!fields.length) return { status: "manual_required" as const, errorCode: "NO_FIELD_MAP", message: "No verified field-name mapping exists for this form." };
-    const actualByName = new Map(inspectedFields.map(field => [field.name, field]));
-    const assignments: Array<{ name: string; type: string; value: string; required: boolean }> = [];
-    for (const hint of fields) {
-      const actual = actualByName.get(hint.name!);
-      if (!actual) continue;
-      const value = job.draftSnapshot.proposedValues[hint.valueKey || hint.name!] ?? "";
-      if (actual.required && (!value.trim() || /^\[REVIEW/i.test(value))) return { status: "manual_required" as const, errorCode: "REQUIRED_FIELD_EMPTY", message: "A required form field has no complete approved value." };
-      if (value.trim()) assignments.push({ name: hint.name!, type: actual.type, value, required: actual.required });
+    const hints = job.draftSnapshot.fieldHints.filter(field => field.name && field.name !== "__submission__");
+    const proposedValues = job.draftSnapshot.proposedValues;
+    const semanticFields: Array<{ key: string; aliases: string[] }> = [
+      { key: "country", aliases: ["country", "nation"] },
+      { key: "name", aliases: ["full name", "contact name", "your name", "name"] },
+      { key: "organization", aliases: ["organization", "organisation", "company name", "company", "business name"] },
+      { key: "address", aliases: ["street address", "address line", "street", "address"] },
+      { key: "city", aliases: ["city", "town"] },
+      { key: "state", aliases: ["state", "province", "region"] },
+      { key: "zip", aliases: ["postal code", "postcode", "zip code", "zip"] },
+      { key: "phone", aliases: ["telephone", "mobile number", "phone number", "phone"] },
+      { key: "email", aliases: ["e mail", "email"] },
+      { key: "subject", aliases: ["subject"] },
+      { key: "message", aliases: ["message", "comments", "inquiry", "enquiry", "details", "description"] }
+    ];
+    const normalizeField = (value: string) => value.toLowerCase().replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[^a-z0-9]+/g, " ").trim();
+    const semanticKey = (value: string) => {
+      const normalized = normalizeField(value);
+      return semanticFields.find(field => field.aliases.some(alias => {
+        const term = normalizeField(alias);
+        return normalized === term || (" " + normalized + " ").includes(" " + term + " ");
+      }))?.key;
+    };
+    const valuesBySemantic = new Map<string, string>();
+    for (const [key, value] of Object.entries(proposedValues)) {
+      const semantic = semanticKey(key);
+      if (semantic && typeof value === "string" && value.trim() && !valuesBySemantic.has(semantic)) valuesBySemantic.set(semantic, value);
     }
-    const requiredMissing = inspectedFields.filter(field => field.required && !assignments.some(item => item.name === field.name));
-    if (requiredMissing.length) return { status: "manual_required" as const, errorCode: "UNMAPPED_REQUIRED_FIELD", message: "The live form contains required fields not covered by the approved draft." };
-    if (!assignments.length) return { status: "manual_required" as const, errorCode: "NO_MATCHING_FIELDS", message: "No approved values match the live form fields." };
+    const assignments: Array<{ name: string; id: string; type: string; value: string; required: boolean }> = [];
+    for (const actual of inspectedFields) {
+      if (actual.disabled || actual.readOnly || actual.type === "hidden" || !actual.name && !actual.id) continue;
+      const metadata = [actual.name, actual.id, actual.label, actual.placeholder, actual.autocomplete].filter(Boolean).join(" ");
+      const exactHint = hints.find(hint => hint.name === actual.name || hint.name === actual.id);
+      const hintedValueKey = exactHint?.valueKey || exactHint?.name;
+      const semantic = semanticKey(metadata);
+      const value = (hintedValueKey ? proposedValues[hintedValueKey] : undefined) || (semantic ? valuesBySemantic.get(semantic) : undefined) || "";
+      if (actual.required && (!value.trim() || /^\[REVIEW/i.test(value))) {
+        return { status: "manual_required" as const, errorCode: "REQUIRED_FIELD_EMPTY", message: "A required live form field has no complete approved value: " + (actual.label || actual.name || actual.id).slice(0, 100) };
+      }
+      if (value.trim()) assignments.push({ name: actual.name || "", id: actual.id || "", type: actual.type, value, required: actual.required });
+    }
+    const requiredMissing = inspectedFields.filter(field => field.required && !assignments.some(item => (item.name && item.name === field.name) || (item.id && item.id === field.id)));
+    if (requiredMissing.length) return { status: "manual_required" as const, errorCode: "UNMAPPED_REQUIRED_FIELD", message: "The live form contains required fields not covered by the approved draft: " + requiredMissing.map(field => field.label || field.name || field.id).slice(0, 5).join(", ") };
+    if (!assignments.length) return { status: "manual_required" as const, errorCode: "NO_MATCHING_FIELDS", message: "No approved values match the inspected live form fields." };
 
     const fillResult = await page.evaluate((items, approvedAction) => {
       const form = [...document.forms].find(candidate => (candidate.action || location.href) === approvedAction);
       if (!form) return { ok: false, failed: "approved-form" };
       const filled: string[] = [];
       for (const item of items) {
-        const element = [...form.querySelectorAll("input,textarea,select")].find((candidate) => (candidate as HTMLInputElement).name === item.name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | undefined;
+        const element = [...form.querySelectorAll("input,textarea,select")].find((candidate) => (item.name && (candidate as HTMLInputElement).name === item.name) || (item.id && (candidate as HTMLElement).id === item.id)) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | undefined;
         if (!element || element.disabled || ("readOnly" in element && element.readOnly)) return { ok: false, failed: item.name };
-        if (element instanceof HTMLInputElement && !["text","email","tel","url","number"].includes(element.type.toLowerCase())) return { ok: false, failed: item.name };
+        if (element instanceof HTMLInputElement && !["text","email","tel","url","number","search","date","datetime-local","month","time"].includes(element.type.toLowerCase())) return { ok: false, failed: item.name || item.id };
         if (element instanceof HTMLSelectElement) {
           const option = [...element.options].find(option => option.value === item.value || option.textContent?.trim() === item.value);
           if (!option) return { ok: false, failed: item.name };
