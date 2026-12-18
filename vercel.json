@@ -6,7 +6,7 @@
     },
     {
       "path": "/api/project-bezos/recover-submissions",
-      "schedule": "*/5 * * * *"
+      "schedule": "0 9 * * *"
     }
   ]
 }
