@@ -89,30 +89,33 @@ function discoverLinks(html: string, pageUrl: string, origin: string): string[] 
 function escapeRegExp(value: string): string { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
   const candidates: Array<{ action: string; method: "GET" | "POST"; fields: DiscoveredField[]; manualReason: string | null; score: number }> = [];
-  for (const match of html.matchAll(/<form\\b[^>]*>[\\s\\S]*?<\\/form>/gi)) {
-    const block = match[0], open = block.match(/^<form\\b[^>]*>/i)?.[0] || "";
+  for (const match of html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)) {
+    const block = match[0], open = block.match(/^<form\b[^>]*>/i)?.[0] || "";
     const action = resolvePublic(attr(open, "action") || pageUrl, pageUrl);
     if (!action || new URL(action).origin !== new URL(pageUrl).origin) continue;
     const method = attr(open, "method").toUpperCase() === "POST" ? "POST" as const : "GET" as const;
     const context = (attr(open, "id") + " " + attr(open, "name") + " " + attr(open, "class") + " " + attr(open, "aria-label") + " " + action).toLowerCase();
     if (/newsletter|subscribe|search.?form|login|sign.?in|register|account.?form/.test(context)) continue;
     const fields: DiscoveredField[] = [];
-    for (const item of block.matchAll(/<(input|textarea|select)\\b[^>]*>(?:([\\s\\S]*?)<\\/\\1>)?/gi)) {
+    for (const item of block.matchAll(/<(input|textarea|select)\b[^>]*>(?:([\s\S]*?)<\/\1>)?/gi)) {
       const tag = item[0], kind = item[1].toLowerCase();
       const type = (attr(tag, "type") || (kind === "input" ? "text" : kind)).toLowerCase();
       const name = attr(tag, "name");
       if (!name || ["hidden","submit","button","reset"].includes(type)) continue;
       const id = attr(tag, "id");
-      const labelMatch = id ? block.match(new RegExp("<label\\\\b[^>]*for=[\\\"']" + escapeRegExp(id) + "[\\\"'][^>]*>([\\s\\S]*?)<\\\\/label>", "i")) : null;
-      const label = cleanMarineText(stripTags(labelMatch?.[1] || attr(tag, "aria-label") || attr(tag, "placeholder") || name.replace(/[_-]/g, " ")), 120);
-      const options = kind === "select" ? [...(item[2] || "").matchAll(/<option\\b[^>]*>([\\s\\S]*?)<\\/option>/gi)].map(option => stripTags(option[1])).filter(Boolean).slice(0, 30) : undefined;
-      fields.push({ name, label, type, required: /\\brequired\\b/i.test(tag), ...(options?.length ? { options } : {}) });
+      const labelMatch = id ? [...block.matchAll(/<label\b[^>]*>[\s\S]*?<\/label>/gi)].find(label => {
+        const openLabel = label[0].match(/^<label\b[^>]*>/i)?.[0] || "";
+        return attr(openLabel, "for") === id;
+      }) : null;
+      const label = cleanMarineText(stripTags(labelMatch?.[0] || attr(tag, "aria-label") || attr(tag, "placeholder") || name.replace(/[_-]/g, " ")), 120);
+      const options = kind === "select" ? [...(item[2] || "").matchAll(/<option\b[^>]*>([\s\S]*?)<\/option>/gi)].map(option => stripTags(option[1])).filter(Boolean).slice(0, 30) : undefined;
+      fields.push({ name, label, type, required: /\brequired\b/i.test(tag), ...(options?.length ? { options } : {}) });
     }
     if (!fields.length) continue;
-    const antiBotMarkup = /<(?:iframe|div|section)\\b[^>]*(?:captcha|recaptcha|hcaptcha|turnstile|cf-challenge)|verify you are human|complete the captcha/i.test(block + html.slice(0, 50000));
+    const antiBotMarkup = /<(?:iframe|div|section)\b[^>]*(?:captcha|recaptcha|hcaptcha|turnstile|cf-challenge)|verify you are human|complete the captcha/i.test(block + html.slice(0, 50000));
     const supportedTypes = ["text","email","tel","url","number","search","date","datetime-local","month","time","textarea","select"];
     const unsupported = fields.some(field => !supportedTypes.includes(field.type));
-    const multipart = /enctype=["']multipart\\/form-data["']/i.test(open);
+    const multipart = /enctype=["']multipart\/form-data["']/i.test(open);
     const reason = method !== "POST" ? "Form uses GET; personal information must not be placed in a URL."
       : multipart || unsupported ? "This form includes an unsupported upload or interactive field."
       : null;
@@ -127,7 +130,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
   return {
     action: selected.action, method: selected.method, fields: selected.fields,
     manualReason: selected.manualReason,
-    captchaHandoffExpected: /<(?:iframe|div|section)\\b[^>]*(?:captcha|recaptcha|hcaptcha|turnstile|cf-challenge)|verify you are human|complete the captcha/i.test(html.slice(0, 50000))
+    captchaHandoffExpected: /<(?:iframe|div|section)\b[^>]*(?:captcha|recaptcha|hcaptcha|turnstile|cf-challenge)|verify you are human|complete the captcha/i.test(html.slice(0, 50000))
   };
 }
 export async function discoverOfficialCompanyContact(candidateUrl: string, searchTitle: string, industry: "manufacturing" | "marine" = "manufacturing"): Promise<DiscoveredContact | null> {
