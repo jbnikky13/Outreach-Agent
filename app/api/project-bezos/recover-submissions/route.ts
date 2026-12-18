@@ -60,7 +60,7 @@ export async function GET(request: Request) {
         errorCode: "WORKER_RESTART_OUTCOME_UNKNOWN",
         message: "The browser worker stopped after claiming this submission and no durable result was recorded. Check the company website before taking any further action."
       };
-    } else if (workerState?.state === "not_found" || workerState === null) {
+    } else if (workerState?.state === "not_found") {
       outcome = {
         status: "manual_required" as const,
         errorCode: "WORKER_JOB_NOT_CLAIMED",
