@@ -213,14 +213,14 @@ export async function POST(request: Request) {
       if (!companyName || !address || !mapsUrl || !validMapsUrl) {
         return NextResponse.json({ error: "The Google Maps candidate is incomplete or its Maps URL is invalid." }, { status: 400 });
       }
-      const marine = isMarineIndustry(service + " " + category);
+      const marine = isMarineIndustry(service) || /marine|maritime|offshore|vessel|ship|shipyard|port|terminal|chandl|tug|barge/i.test(category);
       const industry = marine ? "Marine services" : "Manufacturing";
       const candidateResults: SearchResult[] = website
         ? [{ title: companyName + " — " + category, url: website, content: "Google Places candidate. Address: " + address + ". Google Maps listing: " + mapsUrl, score: 1 }]
         : await tavilySearch(companyName + " " + address + " official company website " + category);
       const candidates = filterIndividualCompanyResults(candidateResults).slice(0, 8);
       for (const result of candidates) {
-        const discovery = await discoverOfficialCompanyContact(result.url, companyName + " " + category + " " + address + " " + result.title + " " + result.content, marine ? "marine" : "manufacturing");
+        const discovery = await discoverOfficialCompanyContact(result.url, category + " " + result.title + " " + result.content, marine ? "marine" : "manufacturing", companyName);
         if (!discovery) continue;
         const saved = await saveVerifiedDiscovery(supabase, workspaceId, user.id, result, industry, discovery);
         if (!saved) continue;

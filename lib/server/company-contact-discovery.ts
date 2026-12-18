@@ -115,7 +115,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
   }
   return null;
 }
-export async function discoverOfficialCompanyContact(candidateUrl: string, searchTitle: string, industry: "manufacturing" | "marine" = "manufacturing"): Promise<DiscoveredContact | null> {
+export async function discoverOfficialCompanyContact(candidateUrl: string, searchTitle: string, industry: "manufacturing" | "marine" = "manufacturing", expectedCompanyName = ""): Promise<DiscoveredContact | null> {
   const candidate = marinePublicHttpsUrl(candidateUrl);
   if (!candidate || DIRECTORY_HOST.test(marineDomainOf(candidate)) || ARTICLE_TITLE.test(searchTitle)) return null;
   try {
@@ -128,8 +128,11 @@ export async function discoverOfficialCompanyContact(candidateUrl: string, searc
     const hostLabel = new URL(origin).hostname.replace(/^www\./i, "").split(".")[0].replace(/[-_]/g, "").toLowerCase();
     const nameTokens = companyName.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3 && !["company","group","limited","ltd","incorporated","corporation","industries"].includes(word));
     const domainNameMatch = nameTokens.some(token => hostLabel.includes(token));
-    const organizationSchema = /"@type"\s*:\s*["'](Organization|Corporation|LocalBusiness|Manufacturer)["']/i.test(home.html);
-    if (!domainNameMatch && !organizationSchema) return null;
+    const expectedTokens = cleanMarineText(expectedCompanyName, 180).toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 2 && !["company","group","limited","ltd","incorporated","corporation","industries"].includes(word));
+    const matchedExpectedTokens = expectedTokens.filter(token => nameTokens.includes(token));
+    const expectedNameMatch = expectedTokens.length > 0 && matchedExpectedTokens.length >= Math.max(1, Math.ceil(expectedTokens.length / 2));
+    const organizationSchema = /"@type"\\s*:\\s*["'](Organization|Corporation|LocalBusiness|Manufacturer)["']/i.test(home.html);
+    if (!domainNameMatch && !organizationSchema && !expectedNameMatch) return null;
     const links = discoverLinks(home.html, home.url, origin);
     const pages = [home, ...(await Promise.all(links.slice(0, 5).map(url => safeFetch(url).catch(() => null)))).filter((item): item is NonNullable<typeof item> => !!item)];
     for (const page of pages) {
