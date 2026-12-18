@@ -282,7 +282,7 @@ export async function POST(request: Request) {
             { text: "Cancel workflow", callback_data: "pbh:c:" + workflowRun.id + ":" + workflowRun.version }
           ]]
         } : undefined;
-        await reply(callback.message.chat.id,"PROJECT BEZOS · "+storedStatus.replace(/_/g," ").toUpperCase()+"\\n"+summary+"\\nForm: "+submission.form_url+"\\nUse /submissions to view the record. "+(storedStatus==="attempted"?"Please check the company website or contact them before attempting again.":"), workflowMarkup);
+        await reply(callback.message.chat.id, "PROJECT BEZOS · " + storedStatus.replace(/_/g, " ").toUpperCase() + "\n" + summary + "\nForm: " + submission.form_url + "\nUse /submissions to view the record. " + (storedStatus === "attempted" ? "Please check the company website or contact them before attempting again." : ""), workflowMarkup);
         return NextResponse.json({ok:true});
       }
       const [, action, applicationId, hashPrefix] = callbackMatch!;
