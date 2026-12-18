@@ -278,7 +278,7 @@ export default function ProjectBezosPage() {
       {mode==="companies" ? <div className="pb-split">
         <div className="pb-company-list"><h3>Verified companies · {results.length}</h3>
           {results.map(result=><button type="button" key={result.url} className={selectedCompanyId===result.id?"pb-company active":"pb-company"} onClick={()=>setSelectedCompanyId(result.id||"")}>
-            <b>{result.companyName||result.title}</b><small>{result.formFieldCount?result.formFieldCount+" form fields found":"No usable form found"}</small><small>{result.submissionMode==="direct"?"Compatible direct form":result.submissionMode==="manual"?"Manual submission":"No form"}</small>
+            <b>{result.companyName||result.title}</b><small>{result.formFieldCount?result.formFieldCount+" form fields found":"No usable form found"}</small><small>{result.submissionMode==="direct"?"Compatible direct form":result.submissionMode==="manual"?"Not automatable":"No form"}</small>
           </button>)}
           {!results.length&&<p className="tg-empty">No companies passed official-site verification.</p>}
         </div>
@@ -306,7 +306,7 @@ export default function ProjectBezosPage() {
                   : <button className="tg-small-action" type="button" disabled>Automatic submission not yet supported</button>}
               </div>
               <p className="tg-note">{directEligible?"After you approve the exact draft in your private Telegram chat, the bot fills and submits it. If a CAPTCHA appears, you receive a secure Live View link and can resume the same submission.":"This form is not currently compatible with automatic submission. It remains saved and editable; the bot will not ask you to submit it manually."}</p>
-            </>:<p className="tg-empty">{selected.contactUrl?"Contact page found, but no usable form was detected. Use the manual contact page.":"No public contact or supplier form was found."}</p>}
+            </>:<p className="tg-empty">{selected.contactUrl?"Contact page found, but no compatible form was detected. This company is not eligible for automatic submission yet.":"No public contact or supplier form was found; no submission can be made."}</p>}
           </>;
         })()}</div>
       </div> : results.map(result=><article className="tg-result" key={result.url}>
