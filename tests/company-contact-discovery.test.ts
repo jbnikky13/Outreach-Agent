@@ -15,15 +15,26 @@ test("inspects actual HTML form names, labels, required flags and select options
   assert.equal(form.manualReason, null);
 });
 
-test("routes GET, CAPTCHA and unsupported form requirements to manual submission", () => {
+test("routes GET and unsupported fields away from automation while preserving CAPTCHA handoff and hidden tokens", () => {
   const getForm = inspectOfficialHtmlForm('<form method="get"><input name="email"></form>', "https://manufacturer.example/contact");
   assert.equal(getForm?.method, "GET");
+  assert.match(getForm?.manualReason || "", /GET/);
   const captcha = inspectOfficialHtmlForm('<form method="post"><input name="email"></form><div class="g-recaptcha"></div>', "https://manufacturer.example/contact");
-  assert.match(captcha?.manualReason || "", /CAPTCHA|anti-bot/i);
+  assert.equal(captcha?.method, "POST");
+  assert.equal(captcha?.manualReason, null);
+  assert.equal(captcha?.captchaHandoffExpected, true);
   const file = inspectOfficialHtmlForm('<form method="post"><input name="attachment" type="file"></form>', "https://manufacturer.example/contact");
-  assert.match(file?.manualReason || "", /Unsupported/i);
+  assert.match(file?.manualReason || "", /unsupported/i);
   const token = inspectOfficialHtmlForm('<form method="post"><input type="hidden" name="csrf" value="token"><input name="email"></form>', "https://manufacturer.example/contact");
-  assert.match(token?.manualReason || "", /Hidden verification/i);
+  assert.equal(token?.manualReason, null);
+  assert.deepEqual(token?.fields.map(field => field.name), ["email"]);
+});
+
+test("prefers contact forms over newsletter signup forms on the same page", () => {
+  const html = '<form id="newsletter" action="/subscribe" method="post"><input name="email"></form><form id="contact-us" action="/contact/send" method="post"><input name="company" required><input name="email" required><textarea name="message" required></textarea><button type="submit">Send inquiry</button></form>';
+  const form = inspectOfficialHtmlForm(html, "https://manufacturer.example/contact");
+  assert.equal(form?.action, "https://manufacturer.example/contact/send");
+  assert.deepEqual(form?.fields.map(field => field.name), ["company","email","message"]);
 });
 
 test("does not treat directories or article search results as company leads", async () => {
