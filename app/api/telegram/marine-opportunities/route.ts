@@ -70,7 +70,8 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
       const generic = genericDraft.values;
       const values: Record<string,string> = {};
       const hints = discovered.fields.map(field => {
-        const key = (field.name + " " + field.label).toLowerCase();
+        const fieldKey = field.name || field.id || "";
+        const key = (field.name + " " + field.id + " " + field.label + " " + (field.placeholder || "") + " " + (field.autocomplete || "")).toLowerCase();
         let value = "";
         if (/e.?mail/.test(key)) value = facts.email;
         else if (/phone|mobile|telephone/.test(key)) value = facts.phone;
@@ -85,8 +86,8 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
         else if (/subject|title/.test(key)) value = genericDraft.subject;
         else if (/message|enquir|comment|description/.test(key)) value = generic.message;
         else if (/location|region/.test(key)) value = facts.operatingArea;
-        values[field.name] = value || (field.required ? "[REVIEW AND COMPLETE THIS REQUIRED FIELD]" : "");
-        return { field: field.label, valueKey: field.name, name: field.name, type: field.type, required: field.required, options: field.options || [], confidence: value ? "high" : "low" };
+        values[fieldKey] = value || (field.required ? "[REVIEW AND COMPLETE THIS REQUIRED FIELD]" : "");
+        return { field: field.label, valueKey: fieldKey, name: field.name, id: field.id || "", type: field.type, required: field.required, options: field.options || [], confidence: value ? "high" : "low" };
       });
       hints.push({ field: "__submission__", valueKey: "__submission__", confidence: "high", formAction: discovered.formAction, method: discovered.method, submissionMode: discovered.submissionMode, reason: discovered.reason } as any);
       const created = await supabase.from("contact_form_tasks").insert({
@@ -316,7 +317,7 @@ export async function PATCH(request: Request) {
       const direct = officialVerified && !!company?.website && new URL(task.form_url).origin === new URL(company.website).origin && submissionHint.submissionMode === "direct" &&
         submissionHint.method === "POST" && !!formActionUrl &&
         new URL(formActionUrl).origin === new URL(task.form_url).origin &&
-        hints.some((item: any) => item?.name && item.name !== "__submission__" && item?.type);
+        hints.some((item: any) => (item?.name || item?.id) && item.name !== "__submission__" && item?.type);
       const snapshot = {
         companyName: clean(company?.company_name,240) || "Company",
         formUrl: task.form_url,
