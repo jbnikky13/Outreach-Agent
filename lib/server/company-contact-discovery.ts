@@ -203,15 +203,28 @@ export async function discoverOfficialCompanyContact(candidateUrl: string, searc
     if (!domainNameMatch && !organizationSchema) return null;
     const links = discoverLinks(home.html, home.url, origin);
     const pages = [home, ...(await Promise.all(links.slice(0, 5).map(url => safeFetch(url).catch(() => null)))).filter((item): item is NonNullable<typeof item> => !!item)];
-    for (const page of pages.slice(0, 2)) {
+    let fallbackStatic: { pageUrl: string; form: NonNullable<ReturnType<typeof inspectOfficialHtmlForm>> } | null = null;
+    for (const page of pages) {
       const staticForm = inspectOfficialHtmlForm(page.html, page.url);
-      const form = staticForm && !staticForm.manualReason ? staticForm : await inspectRenderedOfficialForm(page.url) || staticForm;
-      if (!form) continue;
-      const reason = form.manualReason || (form.method !== "POST" ? "Form does not use POST submission" : null);
-      return { officialWebsite: origin, companyName, contactUrl: page.url, formAction: form.action, method: form.method, fields: form.fields,
-        submissionMode: reason ? "manual" : "direct", reason: reason || "Live same-origin HTTPS POST form inspected; CAPTCHA challenges are handed to the human operator and then resumed." };
+      if (!staticForm) continue;
+      if (!staticForm.manualReason) {
+        return { officialWebsite: origin, companyName, contactUrl: page.url, formAction: staticForm.action, method: staticForm.method, fields: staticForm.fields,
+          submissionMode: "direct", reason: "Same-origin HTTPS POST form inspected; CAPTCHA challenges are handed to the human operator and then resumed." };
+      }
+      if (!fallbackStatic) fallbackStatic = { pageUrl: page.url, form: staticForm };
+    }
+    const dynamicPage = pages.length > 1 ? pages[1] : pages[0];
+    const renderedForm = dynamicPage ? await inspectRenderedOfficialForm(dynamicPage.url) : null;
+    if (renderedForm) {
+      const reason = renderedForm.manualReason || (renderedForm.method !== "POST" ? "Form does not use POST submission" : null);
+      return { officialWebsite: origin, companyName, contactUrl: dynamicPage.url, formAction: renderedForm.action, method: renderedForm.method, fields: renderedForm.fields,
+        submissionMode: reason ? "manual" : "direct", reason: reason || "Rendered same-origin HTTPS POST form inspected; CAPTCHA challenges are handed to the human operator and then resumed." };
+    }
+    if (fallbackStatic) {
+      return { officialWebsite: origin, companyName, contactUrl: fallbackStatic.pageUrl, formAction: fallbackStatic.form.action, method: fallbackStatic.form.method, fields: fallbackStatic.form.fields,
+        submissionMode: "manual", reason: fallbackStatic.form.manualReason || "The official form requires an unsupported interaction." };
     }
     return { officialWebsite: origin, companyName, contactUrl: links[0] || null, formAction: null, method: null, fields: [],
-      submissionMode: links.length ? "manual" : "no_form", reason: links.length ? "Official contact page found, but no compatible static HTML form was detected." : "No public contact or supplier form was found." };
+      submissionMode: links.length ? "manual" : "no_form", reason: links.length ? "Official contact page found, but no compatible form was detected after rendered inspection." : "No public contact or supplier form was found." };
   } catch { return null; }
 }
