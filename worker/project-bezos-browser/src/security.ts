@@ -59,6 +59,13 @@ export function isSameOriginHttps(formUrl: string, actionUrl: string): boolean {
   return new URL(formUrl).origin === new URL(actionUrl).origin;
 }
 
+// A CAPTCHA provider name alone is not a challenge: ordinary pages say "protected by reCAPTCHA" in their footer.
+// Only challenge wording (asking the visitor to complete, solve or verify) or a vendor challenge marker counts.
+export const CHALLENGE_PHRASE = /(complete|solve|pass|prove)\s+(the\s+|this\s+|a\s+)?(captcha|recaptcha|hcaptcha|turnstile)|(captcha|recaptcha|hcaptcha|turnstile)[^.\n]{0,40}\b(to continue|to proceed|to submit|is required|required to)\b|verify you are human|security challenge|cf-chl-|cloudflare challenge/i;
+export function isChallengeText(text: string): boolean {
+  return CHALLENGE_PHRASE.test(text);
+}
+
 export function detectManualBarrier(input: {
   url: string;
   title?: string;
@@ -69,7 +76,7 @@ export function detectManualBarrier(input: {
   // Challenge detection is based on the live URL/title/visible text. Scanning all HTML scripts
   // produces false positives because ordinary sites often load CAPTCHA libraries without a challenge.
   const signal = [input.url, input.title || "", input.bodyText || ""].join(" ").toLowerCase();
-  if (/captcha|recaptcha|hcaptcha|turnstile|verify you are human|security challenge|cf-chl-|cloudflare challenge/.test(signal)) {
+  if (isChallengeText(signal)) {
     return "CAPTCHA or anti-bot protection detected";
   }
   if (/multi.?factor|one.?time password|verification code|sign in to continue/.test(signal)) {

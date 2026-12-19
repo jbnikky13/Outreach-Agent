@@ -84,3 +84,12 @@ test("rejects stale, non-direct, or cross-origin approval jobs", () => {
 test("stable fingerprint ignores JSONB object key ordering", () => {
   assert.equal(stableJson({z:1,a:{y:2,x:3}}),stableJson({a:{x:3,y:2},z:1}));
 });
+
+test("ordinary reCAPTCHA footer text does not pause a normal contact form", () => {
+  assert.equal(detectManualBarrier({ url: "https://supplier.example/contact", title: "Contact us", bodyText: "Send us a message. This site is protected by reCAPTCHA and the Google Privacy Policy apply.", fields: [{ type: "text", name: "email" }] }), null);
+});
+
+test("real challenge wording still pauses for a human", () => {
+  assert.match(detectManualBarrier({ url: "https://supplier.example/contact", bodyText: "Verify you are human to continue", fields: [] }) || "", /CAPTCHA/);
+  assert.match(detectManualBarrier({ url: "https://supplier.example/contact", bodyText: "Please solve the captcha to submit", fields: [] }) || "", /CAPTCHA/);
+});
