@@ -72,3 +72,25 @@ test("uses the company identity rather than a collection heading such as Special
   const structured = '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Ghana Rubber Products Limited"}</script><h1>Special Offers</h1>';
   assert.equal(companyNameFrom(structured), "Ghana Rubber Products Limited");
 });
+
+test("skips cart, search, login and OTP forms and picks the real contact form", () => {
+  const html = '<form action="/cart" method="post"><input name="quantity" type="number" required></form>'
+    + '<form action="/search" method="get"><input name="q"></form>'
+    + '<form action="/account/login" method="post"><input name="email" required><input name="password" type="password" required></form>'
+    + '<form action="/otp.html" method="post"><input name="otp" required></form>'
+    + '<form action="/contact" method="post"><label for="n">Name</label><input id="n" name="full_name" required><input name="email" type="email" required><textarea name="message" required></textarea></form>';
+  const form = inspectOfficialHtmlForm(html, "https://supplier.example/");
+  assert.ok(form);
+  assert.equal(form.action, "https://supplier.example/contact");
+  assert.equal(form.manualReason, null);
+});
+
+test("a script-driven form posting to # has no real endpoint and is not selected", () => {
+  const form = inspectOfficialHtmlForm('<form action="#" method="post"><input name="name"><textarea name="message"></textarea></form>', "https://supplier.example/");
+  assert.equal(form, null);
+});
+
+test("a newsletter-style email-only form is not treated as a contact form", () => {
+  const form = inspectOfficialHtmlForm('<form action="/signup" method="post"><input name="email" type="email" required></form>', "https://supplier.example/");
+  assert.equal(form, null);
+});
