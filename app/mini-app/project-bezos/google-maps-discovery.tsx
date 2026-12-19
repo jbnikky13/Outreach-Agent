@@ -87,9 +87,7 @@ export default function GoogleMapsDiscoveryPanel({ sector, onSearchStart, onVeri
         <div className="tg-actions">
           <a className="tg-small-action" href={place.mapsUrl} target="_blank" rel="noreferrer">View on Google Maps</a>
           {place.website && <a className="tg-small-action" href={place.website} target="_blank" rel="noreferrer">Open website</a>}
-          {place.website
-            ? <button className="tg-small-action" type="button" disabled={!!preparing} onClick={() => prepareDraft(place)}>{preparing === (place.id || place.mapsUrl) ? "Preparing draft…" : "Prepare contact-form draft"}</button>
-            : <p className="tg-note">No website listed on Google, so no contact form can be found for this place.</p>}
+          <button className="tg-small-action" type="button" disabled={!!preparing} onClick={() => prepareDraft(place)}>{preparing === (place.id || place.mapsUrl) ? "Preparing draft…" : place.website ? "Prepare contact-form draft" : "Find website & prepare draft"}</button>
         </div>
       </article>)}
     </div>}

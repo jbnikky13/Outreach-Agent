@@ -235,16 +235,34 @@ export async function POST(request: Request) {
     if (action === "verify_google_place") {
       // A Google Maps place becomes a prospect only after its own website passes official-site verification.
       const name = clean(body?.name, 240);
-      const website = publicHttps(body?.website);
+      const listedWebsite = publicHttps(body?.website);
       const address = clean(body?.address, 300);
       const category = clean(body?.category, 120);
       const sector = clean(body?.sector, 180) || "All manufacturing sectors";
       if (!name) return NextResponse.json({ error: "The Google Maps place is missing its name." }, { status: 400 });
-      if (!website) return NextResponse.json({ error: "This Google Maps place has no website listed, so no contact form can be found for it." }, { status: 422 });
       const marine = isMarineIndustry(sector);
       const industry = marine ? "Marine services" : "Manufacturing";
-      const discovery = await discoverOfficialCompanyContact(website, [name, category, address].filter(Boolean).join(" "), marine ? "marine" : "manufacturing");
-      if (!discovery) return NextResponse.json({ error: "No compatible contact form was found on this company's website, so no draft was created." }, { status: 422 });
+      // Maps often lists no website. Find the company's official site with a web search, then use the first site that has a compatible contact form.
+      let candidateUrls: string[] = [];
+      if (listedWebsite) candidateUrls = [listedWebsite];
+      else {
+        try {
+          candidateUrls = (await tavilySearch([name, address, "official website contact"].filter(Boolean).join(" ")))
+            .filter(result => !isNonCompanyResult(result)).map(result => result.url);
+        } catch (cause) {
+          return NextResponse.json({ error: cause instanceof Error ? cause.message : "Could not search for this company's website." }, { status: 502 });
+        }
+      }
+      let discovery: Awaited<ReturnType<typeof discoverOfficialCompanyContact>> = null;
+      let officialUrl = "";
+      for (const url of [...new Set(candidateUrls)].slice(0, 5)) {
+        const found = await discoverOfficialCompanyContact(url, [name, category, address].filter(Boolean).join(" "), marine ? "marine" : "manufacturing");
+        if (found) { discovery = found; officialUrl = url; break; }
+      }
+      if (!discovery || !officialUrl) return NextResponse.json({ error: listedWebsite
+        ? "No compatible contact form was found on this company's website, so no draft was created."
+        : "No official website with a compatible contact form was found for this company, so no draft was created." }, { status: 422 });
+      const website = officialUrl;
       const saved = await saveVerifiedDiscovery(supabase, workspaceId, user.id, { title: name, url: website, content: [category, address].filter(Boolean).join(" · "), score: 0 }, industry, discovery);
       if (!saved) return NextResponse.json({ error: "Could not save the verified company." }, { status: 500 });
       await supabase.from("audit_logs").insert({ workspace_id: workspaceId, actor_id: user.id, event_type: "project_bezos.google_place_verified", entity_type: "company_research", entity_id: saved.id, metadata: { source: "Google Places API (New)", domain: domainOf(website), form_fields: discovery.fields.length, draft_created: !!saved.contactForm } });
