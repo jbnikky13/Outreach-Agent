@@ -23,7 +23,7 @@ export default function GoogleMapsDiscoveryPanel({ sector, onSearchStart, onVeri
   const [location, setLocation] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
   const [busy, setBusy] = useState(false);
-  const [verifying, setVerifying] = useState("");
+  const [preparing, setPreparing] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
 
@@ -50,8 +50,8 @@ export default function GoogleMapsDiscoveryPanel({ sector, onSearchStart, onVeri
     }
   }
 
-  async function verify(place: Place) {
-    setVerifying(place.id || place.mapsUrl);
+  async function prepareDraft(place: Place) {
+    setPreparing(place.id || place.mapsUrl);
     setError("");
     try {
       const response = await fetch("/api/telegram/marine-opportunities", {
@@ -60,18 +60,18 @@ export default function GoogleMapsDiscoveryPanel({ sector, onSearchStart, onVeri
         body: JSON.stringify({ action: "verify_google_place", name: place.name, website: place.website, address: place.address, category: place.category, sector })
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not verify this place.");
+      if (!response.ok) throw new Error(data.error || "No contact-form draft could be prepared for this place.");
       onVerified(data.result.id, data.result.companyName || place.name);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not verify this place.");
+      setError(cause instanceof Error ? cause.message : "No contact-form draft could be prepared for this place.");
     } finally {
-      setVerifying("");
+      setPreparing("");
     }
   }
 
   return <section className="tg-panel">
     <div className="tg-panel-head"><h2>Google Maps company discovery</h2><span className="tg-note">Start here</span></div>
-    <p className="tg-note">Search Google Maps, then verify a place's own website. A verified place becomes a prospect with an editable contact-form draft. Nothing is submitted until you approve it.</p>
+    <p className="tg-note">Search Google Maps, then prepare a contact-form draft for each place. The bot goes straight to the company's contact form. Nothing is submitted until you approve it.</p>
     <div className="tg-form">
       <label>Company type or name<input value={query} onChange={event => setQuery(event.target.value)} placeholder="e.g. marine logistics companies" /></label>
       <label>Target location<input value={location} onChange={event => setLocation(event.target.value)} placeholder="e.g. Dubai, UAE" /></label>
@@ -88,8 +88,8 @@ export default function GoogleMapsDiscoveryPanel({ sector, onSearchStart, onVeri
           <a className="tg-small-action" href={place.mapsUrl} target="_blank" rel="noreferrer">View on Google Maps</a>
           {place.website && <a className="tg-small-action" href={place.website} target="_blank" rel="noreferrer">Open website</a>}
           {place.website
-            ? <button className="tg-small-action" type="button" disabled={!!verifying} onClick={() => verify(place)}>{verifying === (place.id || place.mapsUrl) ? "Verifying website…" : "Verify website & prepare draft"}</button>
-            : <p className="tg-note">No website listed on Google. Find its official site in the optional web search, then verify it there.</p>}
+            ? <button className="tg-small-action" type="button" disabled={!!preparing} onClick={() => prepareDraft(place)}>{preparing === (place.id || place.mapsUrl) ? "Preparing draft…" : "Prepare contact-form draft"}</button>
+            : <p className="tg-note">No website listed on Google, so no contact form can be found for this place.</p>}
         </div>
       </article>)}
     </div>}
