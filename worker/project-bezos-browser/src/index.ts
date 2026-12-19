@@ -1,7 +1,8 @@
 import puppeteer from "@cloudflare/puppeteer";
 import {
   ApprovedJob, claimOnce, classifySubmissionResult, detectManualBarrier,
-  hasPublicDns, isPublicHttpsUrl, validateApprovedJob, verifyDraftFingerprint
+  hasPublicDns, isPublicHttpsUrl, validateApprovedJob, verifyDraftFingerprint,
+  CHALLENGE_PHRASE,
 } from "./security";
 
 interface Env {
@@ -195,7 +196,7 @@ async function runApprovedSubmission(env: Env, job: ApprovedJob, existingSession
     const title = await page.title();
     const bodyText = await page.evaluate(() => (document.body?.innerText || "").slice(0, 20_000));
     const initialHtml = await page.content();
-    const captchaPattern = /captcha|recaptcha|hcaptcha|turnstile|verify you are human|security challenge|cf-chl-/i;
+    const captchaPattern = CHALLENGE_PHRASE;
     const pauseForHuman = async (phase: "before_submit" | "after_submit") => {
       const cdp = await page.createCDPSession();
       const liveView = await cdp.send("Cloudflare.getLiveView", { mode: "tab", expiresInMs: 3600000 }) as { devtoolsFrontendUrl?: string };
