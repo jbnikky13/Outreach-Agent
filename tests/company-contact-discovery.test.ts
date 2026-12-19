@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectOfficialHtmlForm, discoverOfficialCompanyContact } from "../lib/server/company-contact-discovery";
+import { inspectOfficialHtmlForm, discoverOfficialCompanyContact, contactLinkMatches } from "../lib/server/company-contact-discovery";
 
 test("inspects actual HTML form names, labels, required flags and select options", () => {
   const html = '<form action="/supplier" method="post"><label for="contact">Contact person</label><input id="contact" name="contact_person" required><input name="email" type="email" required><select name="supplier_type"><option>Manufacturer</option><option>Distributor</option></select><textarea name="message"></textarea></form>';
@@ -93,4 +93,18 @@ test("a script-driven form posting to # has no real endpoint and is not selected
 test("a newsletter-style email-only form is not treated as a contact form", () => {
   const form = inspectOfficialHtmlForm('<form action="/signup" method="post"><input name="email" type="email" required></form>', "https://supplier.example/");
   assert.equal(form, null);
+});
+
+test("recognizes many inquiry-page wordings, not only the word contact", () => {
+  for (const [label, href] of [["Get in touch", "/x"], ["Talk to us", "/x"], ["Request a quote", "/x"], ["Enquiries", "/x"], ["Reach out", "/x"],
+    ["Send us a message", "/x"], ["Customer service", "/x"], ["Book a demo", "/x"], ["Our team", "/contact_us"], ["Write to us", "/x"], ["Ask a question", "/rfq-form"]]) {
+    assert.equal(contactLinkMatches(label, href), true, label + " " + href);
+  }
+  assert.equal(contactLinkMatches("Our products", "/products/steel"), false);
+});
+
+test("inquiry forms that label their message field differently are still selected", () => {
+  const form = inspectOfficialHtmlForm('<form action="/send" method="post"><input name="full_name" required><input name="email" type="email" required><textarea name="query" required></textarea></form>', "https://supplier.example/");
+  assert.ok(form);
+  assert.equal(form.manualReason, null);
 });

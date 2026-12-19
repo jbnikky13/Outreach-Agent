@@ -19,7 +19,11 @@ const DIRECTORY_HOST = /(^|\.)(emaildata|europages|kompass|ensun|industrynet|tho
 const ARTICLE_TITLE = /\b(news|blog|press release|article|industry report|market report|top \d+|list of|directory|database|marketplace|yellow pages)\b/i;
 const MANUFACTURING_SIGNAL = /\b(manufactur(?:e|er|ers|ing)|factory|factories|plant|industrial|production|processing|packaging|pharmaceutical|chemicals|plastics|textile|machinery|steel|cement)\b/i;
 const MARINE_SIGNAL = /\b(marine|maritime|offshore|vessel|shipyard|shipbuilding|ship.?repair|tugboat|barge|port|terminal|mooring|towage|dredging|subsea|diving|crew transfer|ship chandling)\b/i;
-const CONTACT_LINK = /\b(contact|contact us|get in touch|supplier|vendor|procurement|sourcing|partner|become a supplier|registration)\b/i;
+// Sites label their inquiry pages in many ways. Match the visible link text and the URL slug together.
+const CONTACT_LINK = /(contact|contactus|get[\s_-]*in[\s_-]*touch|reach[\s_-]*(us|out)|talk[\s_-]*(to[\s_-]*us|with[\s_-]*us)|write[\s_-]*(to[\s_-]*us|us)|message[\s_-]*us|send[\s_-]*(us[\s_-]*)?(a[\s_-]*)?(message|enquiry|inquiry)|email[\s_-]*us|enqui(ry|ries)|inquir(y|ies)|request[\s_-]*(a[\s_-]*)?(quote|quotation|info|information|callback|demo|consultation)|get[\s_-]*(a[\s_-]*)?quote|quote[\s_-]*request|rfq|sales[\s_-]*(enquiry|inquiry|contact)|supplier|vendor|procurement|sourcing|partner|distributor|become[\s_-]*a[\s_-]*(supplier|partner|distributor|vendor)|registration|customer[\s_-]*(service|care|support)|support|help[\s_-]*desk|connect[\s_-]*with[\s_-]*us|book[\s_-]*(a[\s_-]*)?(call|meeting|demo)|feedback)/i;
+export function contactLinkMatches(label: string, href: string): boolean {
+  return CONTACT_LINK.test(label + " " + href);
+}
 
 function decode(value: string): string {
   return value.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
@@ -110,7 +114,7 @@ function discoverLinks(html: string, pageUrl: string, origin: string): string[] 
   for (const match of html.matchAll(/<a\b[^>]*>/gi)) {
     const tag = match[0], href = attr(tag, "href");
     const label = stripTags(tag) || attr(tag, "aria-label") || attr(tag, "title");
-    if (!href || !CONTACT_LINK.test(label + " " + href)) continue;
+    if (!href || !contactLinkMatches(label, href)) continue;
     const url = resolvePublic(href, pageUrl);
     if (url && new URL(url).origin === origin && !links.includes(url)) links.push(url);
   }
@@ -122,7 +126,7 @@ function isNonContactForm(context: string, fields: Array<{ name?: string; id?: s
   // Keep form-level marketing labels distinct from optional checkbox fields on a real inquiry form.
   const contextSignal = context.toLowerCase();
   const fieldOnlySignal = fieldSignal.toLowerCase();
-  return /newsletter|subscribe|subscription|mailing.?list|search|searcher|login|sign.?in|sign.?up|signup|register|account|add.?to.?cart|cart|checkout|otp|one.?time|password|forgot/.test(contextSignal)
+  return /newsletter|subscribe|subscription|mailing.?list|search|searcher|login|sign.?in|sign.?up|signup|register|account|add.?to.?cart|cart|checkout|otp|one.?time|password|forgot|track.?order|reset/.test(contextSignal)
     || /marketing.?preferences|promotional.?updates|updates\[\]|contact\[tags\]|\bsearch\b|one.?time|password/.test(fieldOnlySignal);
 }
 function escapeRegExp(value: string): string { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
@@ -162,7 +166,7 @@ export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
       : multipart || unsupported ? "This form includes an unsupported upload or interactive field."
       : null;
     const fieldText = fields.map(field => field.label + " " + field.name).join(" ").toLowerCase();
-    const relevant = ["email","message","contact","name","company","organisation","organization","phone","address","subject","inquiry","enquiry","supplier","procurement"].filter(term => fieldText.includes(term)).length;
+    const relevant = ["email","message","contact","name","company","organisation","organization","phone","address","subject","inquiry","enquiry","supplier","procurement","query","question","requirement","comments","comment","details","description","enquire","how can we help","project","quantity","product","feedback","tell us"].filter(term => fieldText.includes(term)).length;
     const score = fields.length + relevant * 5 + (method === "POST" ? 4 : 0) + (antiBotMarkup ? 1 : 0);
     candidates.push({ action, method, fields: fields.slice(0, 40), manualReason: reason, score });
   }
@@ -218,7 +222,7 @@ async function inspectRenderedOfficialForm(pageUrl: string): Promise<{
         : submitControls.length > 0 && !hasCompatibleSubmit ? "The form submit button overrides the approved form destination."
         : null;
       const fieldText = fields.map(field => field.label + " " + field.name + " " + (field.id || "")).join(" ").toLowerCase();
-      const relevant = ["email","message","contact","name","company","organisation","organization","phone","address","subject","inquiry","enquiry","supplier","procurement"].filter(term => fieldText.includes(term)).length;
+      const relevant = ["email","message","contact","name","company","organisation","organization","phone","address","subject","inquiry","enquiry","supplier","procurement","query","question","requirement","comments","comment","details","description","enquire","how can we help","project","quantity","product","feedback","tell us"].filter(term => fieldText.includes(term)).length;
       return { action: String(form.action), method, fields, manualReason, score: fields.length + relevant * 5 + (method === "POST" ? 4 : 0) };
     });
     candidates.sort((a: any, b: any) => Number(!!a.manualReason) - Number(!!b.manualReason) || b.score - a.score);
@@ -229,13 +233,24 @@ async function inspectRenderedOfficialForm(pageUrl: string): Promise<{
 
 // Common contact-page locations on the company's own domain. Trying these first sends the bot straight to the
 // contact form instead of crawling the homepage and its links.
-const DIRECT_CONTACT_PATHS = ["/contact", "/contact-us", "/contact.html", "/get-in-touch", "/request-a-quote", "/request-quote", "/supplier-registration", "/enquiry", "/inquiry"];
+// Common inquiry-page locations, including locale and section prefixes. Each is tried in order on the company's own domain.
+const CONTACT_SLUGS = ["contact", "contact-us", "contactus", "contact-us.html", "contact.html", "get-in-touch", "reach-us", "reach-out", "talk-to-us", "write-to-us", "message-us", "email-us",
+  "enquiry", "enquiries", "inquiry", "inquiries", "request-a-quote", "request-quote", "request-info", "request-information", "get-a-quote", "get-quote", "quote", "quotes", "rfq",
+  "sales", "sales-enquiry", "sales-contact", "supplier", "supplier-registration", "become-a-supplier", "become-a-partner", "become-a-distributor", "partners", "distributors",
+  "customer-service", "customer-care", "support", "help", "connect", "book-a-demo", "book-a-call", "feedback", "send-message", "contact-sales"];
+const CONTACT_PREFIXES = ["", "/en", "/about"];
+const DIRECT_CONTACT_PATHS = CONTACT_PREFIXES.flatMap(prefix => CONTACT_SLUGS.map(slug => `${prefix}/${slug}`));
 
 async function directContactPage(candidate: string, searchTitle: string, industry: "manufacturing" | "marine"): Promise<DiscoveredContact | null> {
   const origin = new URL(candidate).origin;
   const industrySignal = industry === "marine" ? MARINE_SIGNAL : MANUFACTURING_SIGNAL;
-  for (const path of DIRECT_CONTACT_PATHS) {
-    const page = await safeFetch(origin + path).catch(() => null);
+  // Fetch in small parallel batches so a site with many missing paths stays within the request time limit.
+  // Results are still checked in priority order, so the most likely contact page wins.
+  const pages: Array<{ url: string; html: string } | null> = [];
+  for (let i = 0; i < DIRECT_CONTACT_PATHS.length; i += 8) {
+    pages.push(...await Promise.all(DIRECT_CONTACT_PATHS.slice(i, i + 8).map(path => safeFetch(origin + path).catch(() => null))));
+  }
+  for (const page of pages) {
     if (!page || new URL(page.url).origin !== origin) continue;
     const form = inspectOfficialHtmlForm(page.html, page.url);
     if (!form || form.manualReason) continue;
