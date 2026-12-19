@@ -224,10 +224,38 @@ async function inspectRenderedOfficialForm(pageUrl: string): Promise<{
   } catch { return null; }
 }
 
+// Common contact-page locations on the company's own domain. Trying these first sends the bot straight to the
+// contact form instead of crawling the homepage and its links.
+const DIRECT_CONTACT_PATHS = ["/contact", "/contact-us", "/contact.html", "/get-in-touch", "/request-a-quote", "/request-quote", "/supplier-registration", "/enquiry", "/inquiry"];
+
+async function directContactPage(candidate: string, searchTitle: string, industry: "manufacturing" | "marine"): Promise<DiscoveredContact | null> {
+  const origin = new URL(candidate).origin;
+  const industrySignal = industry === "marine" ? MARINE_SIGNAL : MANUFACTURING_SIGNAL;
+  for (const path of DIRECT_CONTACT_PATHS) {
+    const page = await safeFetch(origin + path).catch(() => null);
+    if (!page || new URL(page.url).origin !== origin) continue;
+    const form = inspectOfficialHtmlForm(page.html, page.url);
+    if (!form || form.manualReason) continue;
+    const text = stripTags(page.html).slice(0, 30000);
+    const companyName = companyNameFrom(page.html);
+    if (!companyName || ARTICLE_TITLE.test(companyName) || !industrySignal.test(searchTitle + " " + text)) continue;
+    const hostLabel = new URL(origin).hostname.replace(/^www\./i, "").split(".")[0].replace(/[-_]/g, "").toLowerCase();
+    const nameTokens = companyName.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3 && !["company","group","limited","ltd","incorporated","corporation","industries"].includes(word));
+    const domainNameMatch = nameTokens.some(token => hostLabel.includes(token));
+    const organizationSchema = /"@type"\s*:\s*["'](Organization|Corporation|LocalBusiness|Manufacturer)["']/i.test(page.html);
+    if (!domainNameMatch && !organizationSchema) continue;
+    return { officialWebsite: origin, companyName, contactUrl: page.url, formAction: form.action, method: form.method, fields: form.fields,
+      submissionMode: "direct", reason: "Contact form reached directly on the company domain; CAPTCHA challenges are handed to the human operator and then resumed." };
+  }
+  return null;
+}
+
 export async function discoverOfficialCompanyContact(candidateUrl: string, searchTitle: string, industry: "manufacturing" | "marine" = "manufacturing"): Promise<DiscoveredContact | null> {
   const candidate = marinePublicHttpsUrl(candidateUrl);
   if (!candidate || DIRECTORY_HOST.test(marineDomainOf(candidate)) || ARTICLE_TITLE.test(searchTitle) || isNonCompanyResult({ title: "", url: candidate })) return null;
   try {
+    const direct = await directContactPage(candidate, searchTitle, industry);
+    if (direct) return direct;
     const home = await safeFetch(candidate), origin = new URL(home.url).origin;
     const homeText = stripTags(home.html).slice(0, 30000), companyName = companyNameFrom(home.html);
     const pagePath = new URL(home.url).pathname.toLowerCase();
