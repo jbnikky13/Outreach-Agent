@@ -122,15 +122,18 @@ function isNonContactForm(context: string, fields: Array<{ name?: string; id?: s
   // Keep form-level marketing labels distinct from optional checkbox fields on a real inquiry form.
   const contextSignal = context.toLowerCase();
   const fieldOnlySignal = fieldSignal.toLowerCase();
-  return /newsletter|subscribe|subscription|mailing.?list|search.?form|login|sign.?in|register|account.?form|add.?to.?cart|cart.?form/.test(contextSignal)
-    || /marketing.?preferences|promotional.?updates|updates\[\]|contact\[tags\]/.test(fieldOnlySignal);
+  return /newsletter|subscribe|subscription|mailing.?list|search|searcher|login|sign.?in|sign.?up|signup|register|account|add.?to.?cart|cart|checkout|otp|one.?time|password|forgot/.test(contextSignal)
+    || /marketing.?preferences|promotional.?updates|updates\[\]|contact\[tags\]|\bsearch\b|one.?time|password/.test(fieldOnlySignal);
 }
 function escapeRegExp(value: string): string { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 export function inspectOfficialHtmlForm(html: string, pageUrl: string) {
   const candidates: Array<{ action: string; method: "GET" | "POST"; fields: DiscoveredField[]; manualReason: string | null; score: number }> = [];
   for (const match of html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)) {
     const block = match[0], open = block.match(/^<form\b[^>]*>/i)?.[0] || "";
-    const action = resolvePublic(attr(open, "action") || pageUrl, pageUrl);
+    // An action of "#" (or none) is a script-driven form with no real endpoint to submit to.
+    const rawAction = attr(open, "action").trim();
+    if (rawAction.startsWith("#")) continue;
+    const action = resolvePublic(rawAction || pageUrl, pageUrl);
     if (!action || new URL(action).origin !== new URL(pageUrl).origin) continue;
     const method = attr(open, "method").toUpperCase() === "POST" ? "POST" as const : "GET" as const;
     const context = (attr(open, "id") + " " + attr(open, "name") + " " + attr(open, "class") + " " + attr(open, "aria-label") + " " + action).toLowerCase();
