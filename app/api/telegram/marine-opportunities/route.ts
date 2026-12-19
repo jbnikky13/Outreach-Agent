@@ -91,16 +91,17 @@ async function saveVerifiedDiscovery(supabase: any, workspaceId: string, userId:
         else if (/city|town/.test(key)) value = facts.city;
         else if (/state|province|county/.test(key)) value = facts.state;
         else if (/street|address|address.?line/.test(key)) value = facts.streetAddress;
-        else if (/first.?name/.test(key)) value = nameParts[0] || facts.contactName;
-        else if (/last.?name|surname/.test(key)) value = nameParts.slice(1).join(" ") || facts.contactName;
-        else if (/contact.?name|full.?name|your.?name|^name$/.test(key)) value = facts.contactName;
+        else if (/first.?name|given.?name|prenom|prénom|vorname/.test(key)) value = nameParts[0] || facts.contactName;
+        else if (/last.?name|surname|family.?name|nom.?de.?famille|nachname/.test(key)) value = nameParts.slice(1).join(" ") || facts.contactName;
+        else if (/contact.?name|full.?name|your.?name|^name$|\bname\b|\bnom\b|\bnombre\b|\bnaam\b|\bnome\b/.test(key)) value = facts.contactName;
         else if (/company|organisation|organization|business.?name/.test(key)) value = facts.businessName;
         else if (/website|url/.test(key)) value = "";
-        else if (/subject|title/.test(key)) {
+        else if (/subject|title|sujet|objet|motif|reason|topic|object|betreff/.test(key)) {
+          // Fill the subject whether or not the form marks it required; choose a listed option when the form offers one.
           const options = field.options || [];
           value = options.find(option => /supplier|procurement|vendor|cooperation/i.test(option))
-            || options.find(option => /sales|business|general/i.test(option))
-            || (field.required ? genericDraft.subject : "");
+            || options.find(option => /sales|business|general|other|autre/i.test(option))
+            || genericDraft.subject;
         }
         else if (field.type === "select") value = "";
         else if (/message|enquir|comment|description/.test(key)) value = generic.message;
