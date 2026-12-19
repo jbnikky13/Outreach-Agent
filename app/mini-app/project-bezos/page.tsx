@@ -15,6 +15,8 @@ const emptyProfile: Profile = { businessName:"", website:"", industry:"", contac
 const sectors = ["All manufacturing sectors","Pharmaceuticals and medical products","Food and beverage processing","Chemicals and petrochemicals","Plastics and rubber","Textiles and apparel","Electronics and electrical equipment","Automotive and components","Building materials and cement","Machinery and industrial equipment","Metals and fabrication","Packaging and paper","Consumer goods and household products","Agriculture and agro-processing","Marine services: All marine services","Marine services: Offshore support vessel charter","Marine services: Tugboats and barges","Marine services: Marine logistics and crew transfer","Marine services: Ship chandling and marine supplies","Marine services: Port and terminal support","Marine services: Vessel maintenance and repair","Marine services: Mooring and towing","Marine services: Diving and subsea support","Marine services: Marine equipment procurement","Marine services: Crew supply and manning","Marine services: Waste management and environmental services"];
 const statuses = ["new","monitoring","qualified","not_qualified","proposal_preparing","submitted","won","lost","closed"];
 const statusLabel = (value:string) => value.replace(/_/g," ").replace(/\\b\\w/g,c=>c.toUpperCase());
+// Show the real field label saved with the draft; fall back to the key only when no label was captured.
+const fieldLabel = (form:any,key:string) => { const hint=(form.field_hints||[]).find((h:any)=>h.valueKey===key); return hint?.field && hint.field!=="__submission__" ? hint.field : statusLabel(key); };
 
 
 export default function ProjectBezosPage() {
@@ -375,7 +377,7 @@ export default function ProjectBezosPage() {
           <div className="tg-result-head"><b>{companies.find(c=>c.id===form.company_research_id)?.company_name||"Company contact form"}</b><small>{statusLabel(form.status)}</small></div>
           <a href={form.form_url} target="_blank" rel="noreferrer">Open official contact form</a>
           <p className="tg-note">{form.purpose}</p>
-          {Object.entries(values).map(([key,value])=><label className="tg-field" key={key}>{statusLabel(key)}<textarea rows={key==="message"?7:2} value={value} onChange={e=>setEditedForms(old=>({...old,[form.id]:{...values,[key]:e.target.value}}))}/><button className="tg-small-action" type="button" onClick={()=>copyValue(value)}>Copy {statusLabel(key)}</button></label>)}
+          {Object.entries(values).map(([key,value])=><label className="tg-field" key={key}>{fieldLabel(form,key)}<textarea rows={key==="message"?7:2} value={value} onChange={e=>setEditedForms(old=>({...old,[form.id]:{...values,[key]:e.target.value}}))}/><button className="tg-small-action" type="button" onClick={()=>copyValue(value)}>Copy {fieldLabel(form,key)}</button></label>)}
           <div className="tg-actions">
             <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>updateContactForm(form,"needs_review")}>Save edits</button>
             <button className="tg-small-action" type="button" disabled={!!busy} onClick={()=>deleteContactDraft(form)}>{busy==="delete:"+form.id?"Deleting…":"Delete draft"}</button>
